@@ -6,6 +6,17 @@ const previousDayButton = document.getElementById('previousDay');
 const nextDayButton = document.getElementById('nextDay');
 const menuStatus = document.getElementById('menuStatus');
 const clearMenuButton = document.getElementById('clear-menu-button');
+const openMenuScheduleButton = document.getElementById('open-menu-schedule');
+const closeMenuScheduleButton = document.getElementById('close-menu-schedule');
+const menuScheduleDialog = document.getElementById('menu-schedule-dialog');
+const scheduleErrorBadge = document.getElementById('schedule-error-badge');
+const menuScheduleForm = document.getElementById('menu-schedule-form');
+const menuScheduleStatus = document.getElementById('menu-schedule-status');
+const scheduleWeekdays = document.getElementById('schedule-weekdays');
+const scheduleErrorNotice = document.getElementById('schedule-error-notice');
+const scheduleErrorAttempts = document.getElementById('schedule-error-attempts');
+const showScheduleErrorsButton = document.getElementById('show-schedule-errors');
+const clearScheduleErrorsButton = document.getElementById('clear-schedule-errors');
 const openMealPlanButton = document.getElementById('open-meal-plan');
 const mealPlanDialog = document.getElementById('meal-plan-dialog');
 const mealPlanMenuOptions = document.getElementById('meal-plan-menu-options');
@@ -71,11 +82,172 @@ let catalogList;
 let dailyTotalsReady = false;
 let diaryEntriesCount = 0;
 let diaryClearing = false;
+let lastScheduleStatusKey = '';
+let currentMenuSchedule = null;
+let scheduleErrorsExpanded = false;
 
 function setMenuStatus(message, isLoading = false) {
     menuStatus.textContent = message;
     menuStatus.classList.toggle('is-loading', isLoading);
     menuStatus.setAttribute('aria-busy', String(isLoading));
+}
+
+function updateScheduleControls() {
+    const enabled = menuScheduleForm.elements.namedItem('enabled').checked;
+    const weekdaysOnly =
+        menuScheduleForm.elements.namedItem('frequency').value === 'weekdays';
+
+    menuScheduleForm.elements.namedItem('url').required = enabled;
+    scheduleWeekdays.classList.toggle('hidden', !weekdaysOnly);
+}
+
+function renderMenuScheduleStatus(schedule) {
+    const hasError = schedule.last_run_status === 'error';
+    scheduleErrorBadge.classList.toggle('hidden', !hasError);
+    openMenuScheduleButton.classList.toggle('has-error', hasError);
+    openMenuScheduleButton.setAttribute(
+        'aria-label',
+        hasError
+            ? 'Открыть планировщик: есть ошибка последнего запуска'
+            : 'Открыть планировщик'
+    );
+
+    if (schedule.last_run_status === 'running') {
+        menuScheduleStatus.textContent =
+            `Обрабатываем меню за ${schedule.last_run_date}...`;
+    } else if (schedule.last_run_status === 'success') {
+        menuScheduleStatus.textContent =
+            `Меню распознано, варианты рациона готовы за ${schedule.last_run_date}.`;
+    } else if (schedule.last_run_status === 'error') {
+        menuScheduleStatus.textContent =
+            `Последний запуск завершился ошибкой (${schedule.last_run_date}).`;
+    } else {
+        menuScheduleStatus.textContent = schedule.enabled
+            ? `Расписание включено · запуск в ${schedule.run_time} ` +
+                `(${schedule.time_zone}). Сервер должен быть запущен.`
+            : 'Автоматическая загрузка выключена.';
+    }
+}
+
+function renderScheduleFailure(schedule) {
+    const attempts = schedule.last_run_status === 'error'
+        ? schedule.last_run_attempts || []
+        : [];
+    const hasFailure = attempts.length > 0;
+    const isDismissed = schedule.error_dismissed && !scheduleErrorsExpanded;
+
+    scheduleErrorAttempts.replaceChildren();
+
+    for (const attempt of attempts) {
+        const item = document.createElement('li');
+        const attemptedAt = new Date(attempt.attempted_at);
+        const timeLabel = Number.isNaN(attemptedAt.getTime())
+            ? attempt.attempted_at
+            : attemptedAt.toLocaleString('ru-RU', {
+                dateStyle: 'short',
+                timeStyle: 'medium'
+            });
+        const stageLabels = {
+            download: 'Скачивание',
+            recognition: 'Распознавание меню',
+            recommendations: 'Составление рекомендаций'
+        };
+        const stage = stageLabels[attempt.stage] || attempt.stage;
+        const chunkLabel = attempt.chunk_number
+            ? ` · фрагмент ${attempt.chunk_number}/${attempt.total_chunks}`
+            : '';
+        const requestLabel = attempt.request_attempt
+            ? ` · запрос Gemini №${attempt.request_attempt}`
+            : '';
+        const outcome = attempt.status === 'success'
+            ? 'успешный повтор'
+            : `ошибка: ${attempt.error}`;
+
+        item.textContent =
+            `Запись ${attempt.attempt_number} · ${timeLabel} · ` +
+            `${stage}${chunkLabel}${requestLabel}: ${outcome}`;
+        scheduleErrorAttempts.appendChild(item);
+    }
+
+    scheduleErrorNotice.classList.toggle(
+        'hidden',
+        !hasFailure || isDismissed
+    );
+    showScheduleErrorsButton.classList.toggle(
+        'hidden',
+        !hasFailure || !isDismissed
+    );
+}
+
+function updateMenuSchedule(schedule) {
+    currentMenuSchedule = schedule;
+    renderMenuScheduleStatus(schedule);
+    renderScheduleFailure(schedule);
+}
+
+function getMenuScheduleStatusKey(schedule) {
+    return [
+        schedule.last_run_date || '',
+        schedule.last_run_status || '',
+        schedule.last_run_at || ''
+    ].join(':');
+}
+
+async function loadMenuSchedule() {
+    const response = await fetch('/api/menu-schedule');
+    const schedule = await response.json();
+
+    if (!response.ok) {
+        throw new Error(schedule.error || 'Не удалось загрузить расписание');
+    }
+
+    menuScheduleForm.elements.namedItem('enabled').checked = schedule.enabled;
+    menuScheduleForm.elements.namedItem('name').value = schedule.name;
+    menuScheduleForm.elements.namedItem('url').value = schedule.url;
+    menuScheduleForm.elements.namedItem('run_time').value = schedule.run_time;
+    menuScheduleForm.elements.namedItem('frequency').value =
+        schedule.frequency;
+    menuScheduleForm.elements.namedItem('time_zone').value =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    menuScheduleForm.querySelectorAll('input[name="weekday"]')
+        .forEach(input => {
+            input.checked = schedule.weekdays.includes(Number(input.value));
+        });
+
+    updateScheduleControls();
+    updateMenuSchedule(schedule);
+    lastScheduleStatusKey = getMenuScheduleStatusKey(schedule);
+}
+
+async function refreshMenuScheduleStatus() {
+    try {
+        const response = await fetch('/api/menu-schedule');
+        const schedule = await response.json();
+
+        if (!response.ok) {
+            throw new Error(schedule.error || 'Не удалось проверить расписание');
+        }
+
+        const statusKey = getMenuScheduleStatusKey(schedule);
+        const finishedRun = ['success', 'error']
+            .includes(schedule.last_run_status) &&
+            lastScheduleStatusKey !== statusKey;
+        lastScheduleStatusKey = statusKey;
+        updateMenuSchedule(schedule);
+
+        if (finishedRun) {
+            await loadMenus();
+
+            if (
+                schedule.last_run_status === 'success' &&
+                schedule.last_run_date === dateInput.value
+            ) {
+                await loadMealPlanForDate(dateInput.value);
+            }
+        }
+    } catch (error) {
+        menuScheduleStatus.textContent = error.message;
+    }
 }
 
 function updateMenuActionState() {
@@ -145,7 +317,14 @@ function changeDiaryDate(dayOffset) {
     const date = new Date(Date.UTC(year, month - 1, day + dayOffset));
 
     dateInput.value = date.toISOString().slice(0, 10);
+    loadSelectedDate();
+}
+
+function loadSelectedDate() {
     loadDiary();
+    loadMenus().catch(error => {
+        setMenuStatus(`Не удалось загрузить меню за день: ${error.message}`);
+    });
 }
 
 // Форматируем числа
@@ -398,7 +577,9 @@ async function loadMenuForMode() {
 }
 
 async function loadMenus() {
-    const response = await fetch('/api/menus');
+    const response = await fetch(
+        `/api/menus?date=${encodeURIComponent(dateInput.value)}`
+    );
     const data = await response.json();
 
     if (!response.ok) {
@@ -850,6 +1031,123 @@ document.querySelectorAll('[data-menu-mode]').forEach(button => {
     });
 });
 
+openMenuScheduleButton.addEventListener('click', () => {
+    menuScheduleDialog.showModal();
+});
+closeMenuScheduleButton.addEventListener('click', () => {
+    menuScheduleDialog.close();
+});
+
+menuScheduleForm.elements.namedItem('enabled')
+    .addEventListener('change', updateScheduleControls);
+menuScheduleForm.elements.namedItem('frequency')
+    .addEventListener('change', updateScheduleControls);
+menuScheduleForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submitButton = form.querySelector('button[type="submit"]');
+    const weekdays = Array.from(
+        form.querySelectorAll('input[name="weekday"]:checked'),
+        input => Number(input.value)
+    );
+    const payload = {
+        enabled: form.elements.namedItem('enabled').checked,
+        name: form.elements.namedItem('name').value.trim(),
+        url: form.elements.namedItem('url').value.trim(),
+        run_time: form.elements.namedItem('run_time').value,
+        frequency: form.elements.namedItem('frequency').value,
+        weekdays,
+        time_zone:
+            Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    };
+
+    submitButton.disabled = true;
+    menuScheduleStatus.textContent = 'Сохраняем расписание...';
+    menuScheduleStatus.classList.add('is-loading');
+
+    try {
+        const response = await fetch('/api/menu-schedule', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const schedule = await response.json();
+
+        if (!response.ok) {
+            throw new Error(schedule.error || 'Не удалось сохранить расписание');
+        }
+
+        updateMenuSchedule(schedule);
+        menuScheduleStatus.textContent = schedule.enabled
+            ? `Расписание сохранено. Запуск по графику в ${schedule.run_time} ` +
+                `(${schedule.time_zone}).`
+            : 'Расписание отключено.';
+        if (schedule.last_run_status === 'error') {
+            menuScheduleStatus.textContent +=
+                ' Ошибка последнего запуска сохранена ниже.';
+        }
+    } catch (error) {
+        menuScheduleStatus.textContent = error.message;
+    } finally {
+        submitButton.disabled = false;
+        menuScheduleStatus.classList.remove('is-loading');
+    }
+});
+
+document.getElementById('hide-schedule-errors')
+    .addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+
+        try {
+            const response = await fetch('/api/menu-schedule/dismiss-errors', {
+                method: 'POST'
+            });
+            const schedule = await response.json();
+
+            if (!response.ok) {
+                throw new Error(schedule.error || 'Не удалось скрыть сообщение');
+            }
+
+            scheduleErrorsExpanded = false;
+            updateMenuSchedule(schedule);
+        } catch (error) {
+            menuScheduleStatus.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+showScheduleErrorsButton.addEventListener('click', () => {
+    if (currentMenuSchedule) {
+        scheduleErrorsExpanded = true;
+        renderScheduleFailure(currentMenuSchedule);
+    }
+});
+
+clearScheduleErrorsButton.addEventListener('click', async () => {
+    clearScheduleErrorsButton.disabled = true;
+
+    try {
+        const response = await fetch('/api/menu-schedule/clear-errors', {
+            method: 'POST'
+        });
+        const schedule = await response.json();
+
+        if (!response.ok) {
+            throw new Error(schedule.error || 'Не удалось очистить журнал');
+        }
+
+        scheduleErrorsExpanded = false;
+        updateMenuSchedule(schedule);
+        menuScheduleStatus.textContent = 'Журнал предыдущего сбоя очищен.';
+    } catch (error) {
+        menuScheduleStatus.textContent = error.message;
+    } finally {
+        clearScheduleErrorsButton.disabled = false;
+    }
+});
+
 clearMenuButton.addEventListener('click', clearActiveMenu);
 openMealPlanButton.addEventListener('click', () => openMealPlanChooser());
 generateMealPlanButton.addEventListener('click', generateMealPlan);
@@ -932,7 +1230,8 @@ document.getElementById('url-menu-form').addEventListener('submit', event => {
 
     postMenuForm(event.currentTarget, '/api/menus/recognize', {
         name: fields.get('name'),
-        url: fields.get('url')
+        url: fields.get('url'),
+        recognition_date: getToday()
     }, 'Загружаем изображение по ссылке и распознаём меню. Это может занять некоторое время.');
 });
 
@@ -953,12 +1252,14 @@ document.getElementById('upload-menu-form').addEventListener('submit', async eve
     }
 
     postMenuForm(form, '/api/menus/recognize', {
-        name: fields.get('name')
+        name: fields.get('name'),
+        recognition_date: getToday()
     }, 'Распознаём изображение меню. Это может занять некоторое время.', async () => {
         const imageData = await readImageFile(file);
         return {
             name: fields.get('name'),
-            imageData
+            imageData,
+            recognition_date: getToday()
         };
     });
 });
@@ -1589,7 +1890,7 @@ async function deleteEntry(id) {
 }
 
 // При смене даты загружаем другой дневник
-dateInput.addEventListener('change', loadDiary);
+dateInput.addEventListener('change', loadSelectedDate);
 previousDayButton.addEventListener('click', () => changeDiaryDate(-1));
 nextDayButton.addEventListener('click', () => changeDiaryDate(1));
 clearDiaryButton.addEventListener('click', clearDiaryForDate);
@@ -1602,6 +1903,11 @@ async function init() {
 
     await loadGoals();
     try {
+        await loadMenuSchedule();
+    } catch (error) {
+        menuScheduleStatus.textContent = error.message;
+    }
+    try {
         await loadMenus();
     } catch (error) {
         setMenuStatus(error.message);
@@ -1613,3 +1919,4 @@ async function init() {
 }
 
 init();
+setInterval(refreshMenuScheduleStatus, 30000);

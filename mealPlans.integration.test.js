@@ -22,7 +22,8 @@ test('stores plans by date, replaces diary plans, and reuses dish corrections', 
             name TEXT NOT NULL,
             source TEXT NOT NULL,
             created_at TEXT NOT NULL,
-            recognized_at TEXT
+            recognized_at TEXT,
+            recognition_date TEXT
         );
         CREATE TABLE menu_dishes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -84,6 +85,23 @@ test('stores plans by date, replaces diary plans, and reuses dish corrections', 
             selected_plan_id INTEGER,
             created_at TEXT NOT NULL
         );
+        CREATE TABLE menu_schedule (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            enabled INTEGER NOT NULL DEFAULT 0,
+            name TEXT NOT NULL DEFAULT 'Меню по расписанию',
+            url TEXT NOT NULL DEFAULT '',
+            frequency TEXT NOT NULL DEFAULT 'daily',
+            weekdays TEXT NOT NULL DEFAULT '[]',
+            run_time TEXT NOT NULL DEFAULT '06:00',
+            time_zone TEXT NOT NULL DEFAULT 'UTC',
+            last_run_date TEXT,
+            last_run_status TEXT,
+            last_run_error TEXT,
+            last_run_at TEXT,
+            last_run_attempts TEXT NOT NULL DEFAULT '[]',
+            error_dismissed INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO menu_schedule (id) VALUES (1);
     `);
     db.prepare(`
         INSERT INTO menus (name, source, created_at)
@@ -162,6 +180,108 @@ test('stores plans by date, replaces diary plans, and reuses dish corrections', 
             fat: 50,
             carbs: 160
         });
+
+        const savedSchedule = await request('/api/menu-schedule', 'PUT', {
+            enabled: true,
+            name: 'Утреннее меню',
+            url: 'https://example.com/menu.jpg',
+            frequency: 'weekdays',
+            weekdays: [1, 3, 5],
+            run_time: '06:30',
+            time_zone: 'Europe/Moscow'
+        });
+        assert.equal(savedSchedule.enabled, true);
+        assert.deepEqual(savedSchedule.weekdays, [1, 3, 5]);
+        assert.equal(savedSchedule.run_time, '06:30');
+        assert.equal(
+            (await request('/api/menu-schedule')).time_zone,
+            'Europe/Moscow'
+        );
+        const invalidScheduleResponse = await fetch(
+            `${baseUrl}/api/menu-schedule`,
+            {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    enabled: true,
+                    name: 'Invalid schedule',
+                    url: 'https://example.com/menu.jpg',
+                    frequency: 'weekdays',
+                    weekdays: [],
+                    run_time: '06:30',
+                    time_zone: 'Europe/Moscow'
+                })
+            }
+        );
+        assert.equal(invalidScheduleResponse.status, 400);
+
+        const failedAttempt = {
+            attempt_number: 1,
+            attempted_at: '2026-11-15T03:30:00.000Z',
+            stage: 'recommendations',
+            error: 'Gemini overloaded'
+        };
+        db.prepare(`
+            UPDATE menu_schedule
+            SET last_run_date = ?, last_run_status = 'error',
+                last_run_error = ?, last_run_attempts = ?
+            WHERE id = 1
+        `).run(
+            date,
+            failedAttempt.error,
+            JSON.stringify([failedAttempt])
+        );
+        const failedSchedule = await request('/api/menu-schedule');
+        assert.deepEqual(failedSchedule.last_run_attempts, [failedAttempt]);
+        assert.equal(failedSchedule.error_dismissed, false);
+
+        const dismissedSchedule = await request(
+            '/api/menu-schedule/dismiss-errors',
+            'POST',
+            {}
+        );
+        assert.equal(dismissedSchedule.error_dismissed, true);
+
+        const clearedSchedule = await request(
+            '/api/menu-schedule/clear-errors',
+            'POST',
+            {}
+        );
+        assert.equal(clearedSchedule.last_run_status, null);
+        assert.deepEqual(clearedSchedule.last_run_attempts, []);
+        assert.equal(clearedSchedule.error_dismissed, false);
+        assert.equal(clearedSchedule.last_run_date, date);
+
+        db.prepare(`
+            UPDATE menu_schedule
+            SET last_run_date = ?, last_run_status = 'error',
+                last_run_error = ?, last_run_attempts = ?
+            WHERE id = 1
+        `).run(
+            date,
+            failedAttempt.error,
+            JSON.stringify([failedAttempt])
+        );
+        const rescheduled = await request('/api/menu-schedule', 'PUT', {
+            enabled: true,
+            name: 'Утреннее меню',
+            url: 'https://example.com/menu.jpg',
+            frequency: 'weekdays',
+            weekdays: [1, 3, 5],
+            run_time: '07:00',
+            time_zone: 'Europe/Moscow'
+        });
+        assert.equal(rescheduled.run_time, '07:00');
+        assert.equal(rescheduled.last_run_date, null);
+        assert.equal(rescheduled.last_run_status, null);
+        assert.deepEqual(rescheduled.last_run_attempts, []);
+
+        const disabledSchedule = await request(
+            '/api/menu-schedule',
+            'PUT',
+            { enabled: false }
+        );
+        assert.equal(disabledSchedule.enabled, false);
 
         const menuId = (await request('/api/menus/manual', 'POST', {})).id;
         const dishes = [
@@ -280,13 +400,23 @@ test('stores plans by date, replaces diary plans, and reuses dish corrections', 
 
         const recognized = await request('/api/menus/recognize', 'POST', {
             name: 'Recognized menu',
-            imageData: 'data:image/png;base64,QQ=='
+            imageData: 'data:image/png;base64,QQ==',
+            recognition_date: date
         });
         const correctedDish = recognized.dishes.find(
             dish => dish.name === 'Oatmeal'
         );
         assert.equal(correctedDish.calories, 321);
         assert.equal(correctedDish.nutrition_status, 'menu');
+        assert.ok(
+            (await request(`/api/menus?date=${date}`))
+                .some(menu => menu.source === 'image_upload')
+        );
+        assert.equal(
+            (await request('/api/menus?date=2026-11-16'))
+                .some(menu => menu.source === 'image_upload'),
+            false
+        );
     } finally {
         await new Promise((resolve, reject) => {
             server.close(error => error ? reject(error) : resolve());

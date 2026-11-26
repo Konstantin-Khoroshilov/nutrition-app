@@ -97,6 +97,14 @@
         <button id="clear-menu-button" class="menu-clear-button" type="button" disabled>
           Очистить меню
         </button>
+        <button id="open-menu-schedule" class="schedule-open-button"
+          type="button" aria-haspopup="dialog"
+          aria-controls="menu-schedule-dialog">
+          Планировщик
+          <span id="schedule-error-badge" class="schedule-error-badge hidden">
+            Ошибка
+          </span>
+        </button>
       </div>
 
       <form id="url-menu-form" class="menu-source-form">
@@ -110,6 +118,81 @@
         </label>
         <button type="submit">Загрузить и распознать</button>
       </form>
+
+      <dialog id="menu-schedule-dialog"
+        class="meal-plan-dialog schedule-dialog"
+        aria-labelledby="menu-schedule-title">
+        <div class="meal-plan-modal-heading">
+          <h2 id="menu-schedule-title">Автоматическая загрузка и план на день</h2>
+          <button id="close-menu-schedule" type="button">Закрыть</button>
+        </div>
+        <p class="form-hint">
+          Меню будет распознано, затем приложение подготовит варианты рациона
+          для этого дня. Время берётся из часового пояса устройства; сервер
+          должен быть запущен.
+        </p>
+        <form id="menu-schedule-form" class="menu-schedule-form">
+          <label class="schedule-enabled">
+            <input type="checkbox" name="enabled">
+            Включить расписание
+          </label>
+          <label>
+            Название меню
+            <input type="text" name="name" maxlength="100" required>
+          </label>
+          <label>
+            Ссылка на изображение меню
+            <input type="url" name="url" placeholder="https://..." required>
+          </label>
+          <label>
+            Время запуска
+            <input type="time" name="run_time" required>
+          </label>
+          <label>
+            Периодичность
+            <select name="frequency">
+              <option value="daily">Каждый день</option>
+              <option value="weekdays">Выбранные дни недели</option>
+            </select>
+          </label>
+          <fieldset id="schedule-weekdays" class="schedule-weekdays hidden">
+            <legend>Дни запуска</legend>
+            <label><input type="checkbox" name="weekday" value="1"> Пн</label>
+            <label><input type="checkbox" name="weekday" value="2"> Вт</label>
+            <label><input type="checkbox" name="weekday" value="3"> Ср</label>
+            <label><input type="checkbox" name="weekday" value="4"> Чт</label>
+            <label><input type="checkbox" name="weekday" value="5"> Пт</label>
+            <label><input type="checkbox" name="weekday" value="6"> Сб</label>
+            <label><input type="checkbox" name="weekday" value="0"> Вс</label>
+          </fieldset>
+          <input type="hidden" name="time_zone">
+          <button type="submit">Сохранить расписание</button>
+          <p id="menu-schedule-status" class="menu-status" role="status"
+            aria-live="polite"></p>
+        </form>
+
+        <div id="schedule-error-notice" class="schedule-error-notice hidden"
+          role="alert" aria-labelledby="schedule-error-title">
+          <div class="schedule-error-heading">
+            <h3 id="schedule-error-title">Не удалось подготовить меню</h3>
+            <div class="schedule-error-actions">
+              <button id="hide-schedule-errors" type="button">Скрыть</button>
+              <button id="clear-schedule-errors" type="button">
+                Очистить журнал
+              </button>
+            </div>
+          </div>
+          <p>
+            Журнал содержит ошибки запросов и успешные повторы после них.
+            Для распознавания также указан номер фрагмента меню.
+          </p>
+          <ol id="schedule-error-attempts"></ol>
+        </div>
+        <button id="show-schedule-errors" class="schedule-error-reopen hidden"
+          type="button">
+          Показать подробности последнего сбоя
+        </button>
+      </dialog>
 
       <form id="upload-menu-form" class="menu-source-form hidden">
         <label>

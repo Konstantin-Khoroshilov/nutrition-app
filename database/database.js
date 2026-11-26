@@ -22,7 +22,8 @@ db.exec(`
     name TEXT NOT NULL,
     source TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    recognized_at TEXT
+    recognized_at TEXT,
+    recognition_date TEXT
   );
 `);
 
@@ -31,6 +32,16 @@ const menuColumns = db.prepare('PRAGMA table_info(menus)').all();
 if (!menuColumns.some(column => column.name === 'recognized_at')) {
   db.exec('ALTER TABLE menus ADD COLUMN recognized_at TEXT');
 }
+
+if (!menuColumns.some(column => column.name === 'recognition_date')) {
+  db.exec('ALTER TABLE menus ADD COLUMN recognition_date TEXT');
+}
+
+db.exec(`
+  UPDATE menus
+  SET recognition_date = substr(recognized_at, 1, 10)
+  WHERE recognition_date IS NULL AND recognized_at IS NOT NULL
+`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS menu_dishes (
@@ -117,5 +128,47 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 `);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS menu_schedule (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL DEFAULT 'Меню по расписанию',
+    url TEXT NOT NULL DEFAULT '',
+    frequency TEXT NOT NULL DEFAULT 'daily',
+    weekdays TEXT NOT NULL DEFAULT '[]',
+    run_time TEXT NOT NULL DEFAULT '06:00',
+    time_zone TEXT NOT NULL DEFAULT 'UTC',
+    last_run_date TEXT,
+    last_run_status TEXT,
+    last_run_error TEXT,
+    last_run_at TEXT,
+    last_run_attempts TEXT NOT NULL DEFAULT '[]',
+    error_dismissed INTEGER NOT NULL DEFAULT 0
+  );
+`);
+
+const scheduleColumns = db.prepare(
+  'PRAGMA table_info(menu_schedule)'
+).all();
+
+if (!scheduleColumns.some(column => column.name === 'last_run_attempts')) {
+  db.exec(`
+    ALTER TABLE menu_schedule
+    ADD COLUMN last_run_attempts TEXT NOT NULL DEFAULT '[]'
+  `);
+}
+
+if (!scheduleColumns.some(column => column.name === 'error_dismissed')) {
+  db.exec(`
+    ALTER TABLE menu_schedule
+    ADD COLUMN error_dismissed INTEGER NOT NULL DEFAULT 0
+  `);
+}
+
+db.prepare(`
+  INSERT OR IGNORE INTO menu_schedule (id)
+  VALUES (1)
+`).run();
 
 module.exports = db;

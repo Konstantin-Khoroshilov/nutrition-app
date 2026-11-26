@@ -1,4 +1,5 @@
 require('dotenv').config();
+const { withGeminiRetry } = require('./geminiRequest');
 
 const MEAL_TYPES = ['breakfast', 'lunch', 'snack', 'dinner'];
 const MAIN_MEAL_TYPES = ['breakfast', 'lunch', 'dinner'];
@@ -191,7 +192,9 @@ async function generateMealPlans({
     dishes,
     goals,
     count = 3,
-    tolerancePercent = 15
+    tolerancePercent = 15,
+    onAttemptFailure,
+    onAttemptSuccess
 }) {
     if (!process.env.GEMINI_API_KEY) {
         throw new Error('Не задан GEMINI_API_KEY в файле .env');
@@ -200,36 +203,49 @@ async function generateMealPlans({
     const { GoogleGenAI } = await import('@google/genai');
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const model = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
-    const response = await ai.models.generateContent({
-        model,
-        contents: createPrompt(menus, goals, count, tolerancePercent),
-        config: {
-            responseMimeType: 'application/json',
-            temperature: 0
+    return withGeminiRetry(async () => {
+        const response = await ai.models.generateContent({
+            model,
+            contents: createPrompt(menus, goals, count, tolerancePercent),
+            config: {
+                responseMimeType: 'application/json',
+                temperature: 0
+            }
+        });
+
+        if (!response.text) {
+            const error = new Error('Gemini вернул пустой ответ для плана питания.');
+            error.retryable = true;
+            throw error;
         }
-    });
 
-    if (!response.text) {
-        throw new Error('Gemini вернул пустой ответ для плана питания.');
-    }
+        let result;
 
-    let result;
+        try {
+            result = JSON.parse(response.text);
+        } catch {
+            const error = new Error(
+                'Не удалось разобрать ответ Gemini с планом питания.'
+            );
+            error.retryable = true;
+            throw error;
+        }
 
-    try {
-        result = JSON.parse(response.text);
-    } catch {
-        const error = new Error('Не удалось разобрать ответ Gemini с планом питания.');
-        error.statusCode = 502;
-        throw error;
-    }
-
-    return validateMealPlans(
-        result?.plans,
-        dishes,
-        goals,
-        count,
-        tolerancePercent
-    );
+        try {
+            return validateMealPlans(
+                result?.plans,
+                dishes,
+                goals,
+                count,
+                tolerancePercent
+            );
+        } catch (error) {
+            if (error.statusCode === 502) {
+                error.retryable = true;
+            }
+            throw error;
+        }
+    }, onAttemptFailure, onAttemptSuccess);
 }
 
 module.exports = { generateMealPlans, validateMealPlans };

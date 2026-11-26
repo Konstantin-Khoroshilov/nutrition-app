@@ -3,6 +3,7 @@ require('dotenv').config();
 
 const fs = require('fs');
 const sharp = require('sharp');
+const { withGeminiRetry } = require('./geminiRequest');
 
 const INPUT_FILE = 'menu.jpg';
 const OUTPUT_FILE = 'menu.json';
@@ -233,7 +234,15 @@ function removeDuplicates(dishes) {
 }
 
 // Распознаём один фрагмент
-async function recognizeFragment(buffer, chunkNumber, totalChunks, ai, model) {
+async function recognizeFragment(
+    buffer,
+    chunkNumber,
+    totalChunks,
+    ai,
+    model,
+    onAttemptFailure,
+    onAttemptSuccess
+) {
     console.log(`Распознаём фрагмент ${chunkNumber}/${totalChunks}...`);
 
     // Увеличиваем ширину изображения для удобства
@@ -248,55 +257,78 @@ async function recognizeFragment(buffer, chunkNumber, totalChunks, ai, model) {
         .toBuffer();
 
     const base64 = preparedImage.toString('base64');
+    const attemptContext = {
+        chunk_number: chunkNumber,
+        total_chunks: totalChunks
+    };
+    const reportAttemptFailure = onAttemptFailure
+        ? (error, requestAttempt) =>
+            onAttemptFailure(error, requestAttempt, attemptContext)
+        : undefined;
+    const reportAttemptSuccess = onAttemptSuccess
+        ? requestAttempt =>
+            onAttemptSuccess(requestAttempt, attemptContext)
+        : undefined;
 
-    const response = await ai.models.generateContent({
-        model,
+    const validatedDishes = await withGeminiRetry(async () => {
+        const response = await ai.models.generateContent({
+            model,
+            contents: [
+                {
+                    inlineData: {
+                        mimeType: 'image/jpeg',
+                        data: base64
+                    }
+                },
+                createPrompt(chunkNumber, totalChunks)
+            ],
+            config: {
+                responseMimeType: 'application/json',
+                temperature: 0
+            }
+        });
 
-        contents: [
-            {
-                inlineData: {
-                    mimeType: 'image/jpeg',
-                    data: base64
-                }
-            },
-            createPrompt(chunkNumber, totalChunks)
-        ],
-
-        config: {
-            responseMimeType: 'application/json',
-            temperature: 0
+        if (!response.text) {
+            const error = new Error(
+                `Gemini вернул пустой ответ для фрагмента ${chunkNumber}`
+            );
+            error.retryable = true;
+            throw error;
         }
-    });
 
-    const resultText = response.text;
+        let result;
 
-    if (!resultText) {
-        throw new Error(
-            `Gemini вернул пустой ответ для фрагмента ${chunkNumber}`
-        );
-    }
+        try {
+            result = JSON.parse(response.text);
+        } catch {
+            const error = new Error('Не удалось разобрать JSON от Gemini');
+            error.retryable = true;
+            throw error;
+        }
 
-    let result;
+        if (!result || !Array.isArray(result.dishes)) {
+            const error = new Error('Gemini вернул неправильную структуру JSON');
+            error.retryable = true;
+            throw error;
+        }
 
-    try {
-        result = JSON.parse(resultText);
-    } catch (error) {
-        console.error('Ответ Gemini:', resultText);
-        throw new Error('Не удалось разобрать JSON от Gemini');
-    }
-
-    if (!result || !Array.isArray(result.dishes)) {
-        throw new Error('Gemini вернул неправильную структуру JSON');
-    }
-
-    const validatedDishes = result.dishes.map(validateDish);
+        try {
+            return result.dishes.map(validateDish);
+        } catch (error) {
+            error.retryable = true;
+            throw error;
+        }
+    }, reportAttemptFailure, reportAttemptSuccess);
 
     console.log(`Найдено блюд: ${validatedDishes.length}`);
 
     return validatedDishes;
 }
 
-async function recognizeMenuBuffer(original) {
+async function recognizeMenuBuffer(
+    original,
+    { onAttemptFailure, onAttemptSuccess } = {}
+) {
     if (!process.env.GEMINI_API_KEY) {
         throw new Error(
             'Не задан GEMINI_API_KEY в файле .env'
@@ -376,7 +408,9 @@ async function recognizeMenuBuffer(original) {
             chunkNumber,
             totalChunks,
             ai,
-            model
+            model,
+            onAttemptFailure,
+            onAttemptSuccess
         );
 
         allDishes.push(...dishes);
