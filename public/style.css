@@ -377,13 +377,6 @@ header p {
     font-size: 12px;
 }
 
-.dish-item button:hover:not(:disabled) {
-    border-color: #e9bdb5;
-    background: #fff0ed;
-    box-shadow: none;
-    transform: none;
-}
-
 .dish-button {
     margin: 4px;
     border: 1px solid #d7e6d7;
