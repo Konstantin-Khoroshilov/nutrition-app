@@ -1,12 +1,13 @@
-
 <!DOCTYPE html>
 <html lang="ru">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Дневник питания</title>
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
   <main class="container">
 
@@ -15,51 +16,73 @@
       <p>Планирование и учёт питания</p>
     </header>
 
+
+
     <!-- Настройки целей -->
     <section class="panel">
-      <h2>Мои дневные цели</h2>
+      <div class="panel-header">
+        <h2>Мои дневные цели</h2>
+        <button title="Редактировать цели" id="open-goals-dialog" type="button"
+          class="goals-edit-button svg-button"></button>
+      </div>
+      <div id="goals-summary" class="goals-summary">
+        <div><strong id="calories-summary">—</strong><span>ккал</span></div>
+        <div><strong id="protein-summary">—</strong><span>Белки, г</span></div>
+        <div><strong id="fat-summary">—</strong><span>Жиры, г</span></div>
+        <div><strong id="carbs-summary">—</strong><span>Углеводы, г</span></div>
+      </div>
+      <p id="status" class="goals-status" role="status" aria-live="polite"></p>
+    </section>
 
+    <dialog id="goals-dialog" class="meal-plan-dialog goals-dialog" aria-labelledby="goals-dialog-title">
+      <div class="meal-plan-modal-heading">
+        <h2 id="goals-dialog-title">Редактировать цели</h2>
+        <button id="close-goals-dialog" type="button" aria-label="Закрыть" class="svg-button close-goals-dialog"></button>
+      </div>
       <form id="goals-form">
         <label>
           Калории (ккал)
           <input type="number" id="calories" min="1" step="any" required>
         </label>
-
         <label>
           Белки (г)
           <input type="number" id="protein" min="1" step="any" required>
         </label>
-
         <label>
           Жиры (г)
           <input type="number" id="fat" min="1" step="any" required>
         </label>
-
         <label>
           Углеводы (г)
           <input type="number" id="carbs" min="1" step="any" required>
         </label>
-
-        <button type="submit">Сохранить цели</button>
-        <p id="status"></p>
+        <p id="goals-dialog-status" class="meal-plan-status" role="status" aria-live="polite"></p>
+        <div class="meal-plan-dialog-actions">
+          <button class="button" id="cancel-goals-dialog" type="button">Отмена</button>
+          <button class="button" type="submit">Сохранить цели</button>
+        </div>
       </form>
-    </section>
+    </dialog>
 
     <!-- Дата дневника -->
     <section class="panel">
       <h2>Дата дневника</h2>
       <div class="date-navigation">
-        <button type="button" id="previousDay" aria-label="Предыдущий день"
+        <button class="button" type="button" id="previousDay" aria-label="Предыдущий день"
           title="Предыдущий день">←</button>
         <input type="date" id="diaryDate">
-        <button type="button" id="nextDay" aria-label="Следующий день"
-          title="Следующий день">→</button>
+        <button class="button" type="button" id="nextDay" aria-label="Следующий день" title="Следующий день">→</button>
       </div>
     </section>
 
     <!-- Итоги -->
     <section class="panel" id="dailyTotalsPanel">
-      <h2>Итоги за день</h2>
+      <div class="panel-header">
+        <h2>Итоги за день</h2>
+        <button title="Очистить дневник за день" id="clear-diary-button" class="svg-button diary-clear-button"
+          type="button" disabled></button>
+      </div>
+
       <div id="totals" class="totals"></div>
 
       <p id="approximateWarning" class="warning hidden">
@@ -67,75 +90,25 @@
         Итоги рассчитаны по известным данным и являются приблизительными.
       </p>
       <div class="diary-clear-actions">
-        <button id="clear-diary-button" class="diary-clear-button" type="button"
-          disabled>
-          Очистить дневник за день
-        </button>
         <p id="diary-clear-status" role="status" aria-live="polite"></p>
       </div>
     </section>
-    <div id="stickyDailyTotals" class="sticky-daily-totals hidden"
-      aria-live="polite"></div>
+    <div id="stickyDailyTotals" class="sticky-daily-totals hidden" aria-live="polite"></div>
 
-    <!-- Выбор и создание меню -->
-    <section class="panel menu-manager">
-      <h2>Меню</h2>
-
-      <div class="menu-modes" role="group" aria-label="Способ добавления меню">
-        <button type="button" data-menu-mode="url" aria-pressed="true">
-          По ссылке
-        </button>
-        <button type="button" data-menu-mode="upload" aria-pressed="false">
-          Загрузить изображение
-        </button>
-        <button type="button" data-menu-mode="manual" aria-pressed="false">
-          Моё меню
-        </button>
+    <dialog id="menu-dialog" class="meal-plan-dialog menu-dialog" aria-labelledby="menu-dialog-title">
+      <div class="meal-plan-modal-heading menu-dialog-heading">
+        <h2 id="menu-dialog-title">Меню</h2>
+        <button id="close-menu-dialog" type="button" aria-label="Закрыть меню" class="svg-button close-menu-dialog"></button>
       </div>
 
-      <div class="menu-actions">
-        <button id="clear-menu-button" class="menu-clear-button" type="button" disabled>
-          Очистить меню
-        </button>
-        <button id="open-menu-schedule" class="schedule-open-button"
-          type="button" aria-haspopup="dialog"
-          aria-controls="menu-schedule-dialog">
-          Планировщик
-          <span id="schedule-error-badge" class="schedule-error-badge hidden">
-            Ошибка
-          </span>
-        </button>
-      </div>
-
-      <form id="url-menu-form" class="menu-source-form">
-        <label>
-          Название меню
-          <input type="text" name="name" maxlength="100" required>
-        </label>
-        <label>
-          Ссылка на изображение меню
-          <input type="url" name="url" placeholder="https://..." required>
-        </label>
-        <button type="submit">Загрузить и распознать</button>
-      </form>
-
-      <dialog id="menu-schedule-dialog"
-        class="meal-plan-dialog schedule-dialog"
-        aria-labelledby="menu-schedule-title">
-        <div class="meal-plan-modal-heading">
-          <h2 id="menu-schedule-title">Автоматическая загрузка и план на день</h2>
-          <button id="close-menu-schedule" type="button">Закрыть</button>
+      <div class="menu-manager">
+        <div class="menu-modes" role="group" aria-label="Способ добавления меню">
+          <button class="button" type="button" data-menu-mode="url" aria-pressed="true">Ссылка</button>
+          <button class="button" type="button" data-menu-mode="upload" aria-pressed="false">Фото</button>
+          <button class="button" type="button" data-menu-mode="manual" aria-pressed="false">Моё меню</button>
         </div>
-        <p class="form-hint">
-          Меню будет распознано, затем приложение подготовит варианты рациона
-          для этого дня. Время берётся из часового пояса устройства; сервер
-          должен быть запущен.
-        </p>
-        <form id="menu-schedule-form" class="menu-schedule-form">
-          <label class="schedule-enabled">
-            <input type="checkbox" name="enabled">
-            Включить расписание
-          </label>
+
+        <form id="url-menu-form" class="menu-source-form">
           <label>
             Название меню
             <input type="text" name="name" maxlength="100" required>
@@ -144,119 +117,169 @@
             Ссылка на изображение меню
             <input type="url" name="url" placeholder="https://..." required>
           </label>
-          <label>
-            Время запуска
-            <input type="time" name="run_time" required>
-          </label>
-          <label>
-            Периодичность
-            <select name="frequency">
-              <option value="daily">Каждый день</option>
-              <option value="weekdays">Выбранные дни недели</option>
-            </select>
-          </label>
-          <fieldset id="schedule-weekdays" class="schedule-weekdays hidden">
-            <legend>Дни запуска</legend>
-            <label><input type="checkbox" name="weekday" value="1"> Пн</label>
-            <label><input type="checkbox" name="weekday" value="2"> Вт</label>
-            <label><input type="checkbox" name="weekday" value="3"> Ср</label>
-            <label><input type="checkbox" name="weekday" value="4"> Чт</label>
-            <label><input type="checkbox" name="weekday" value="5"> Пт</label>
-            <label><input type="checkbox" name="weekday" value="6"> Сб</label>
-            <label><input type="checkbox" name="weekday" value="0"> Вс</label>
-          </fieldset>
-          <input type="hidden" name="time_zone">
-          <button type="submit">Сохранить расписание</button>
-          <p id="menu-schedule-status" class="menu-status" role="status"
-            aria-live="polite"></p>
+          <button class="button" type="submit">Загрузить и распознать</button>
         </form>
 
-        <div id="schedule-error-notice" class="schedule-error-notice hidden"
-          role="alert" aria-labelledby="schedule-error-title">
-          <div class="schedule-error-heading">
-            <h3 id="schedule-error-title">Не удалось подготовить меню</h3>
-            <div class="schedule-error-actions">
-              <button id="hide-schedule-errors" type="button">Скрыть</button>
-              <button id="clear-schedule-errors" type="button">
-                Очистить журнал
-              </button>
-            </div>
+        <dialog id="menu-schedule-dialog" class="meal-plan-dialog schedule-dialog"
+          aria-labelledby="menu-schedule-title">
+          <div class="meal-plan-modal-heading">
+            <h2 id="menu-schedule-title">Автоматическая загрузка и план на день</h2>
+            <button id="close-menu-schedule" type="button" class="button">Закрыть</button>
           </div>
-          <p>
-            Журнал содержит ошибки запросов и успешные повторы после них.
-            Для распознавания также указан номер фрагмента меню.
+          <p class="form-hint">
+            Меню будет распознано, затем приложение подготовит варианты рациона
+            для этого дня. Время берётся из часового пояса устройства; сервер
+            должен быть запущен.
           </p>
-          <ol id="schedule-error-attempts"></ol>
-        </div>
-        <button id="show-schedule-errors" class="schedule-error-reopen hidden"
-          type="button">
-          Показать подробности последнего сбоя
-        </button>
-      </dialog>
+          <form id="menu-schedule-form" class="menu-schedule-form">
+            <label class="schedule-enabled">
+              <input type="checkbox" name="enabled">
+              Включить расписание
+            </label>
+            <label>
+              Название меню
+              <input type="text" name="name" maxlength="100" required>
+            </label>
+            <label>
+              Ссылка на изображение меню
+              <input type="url" name="url" placeholder="https://..." required>
+            </label>
+            <label>
+              Время запуска
+              <input type="time" name="run_time" required>
+            </label>
+            <label>
+              Периодичность
+              <select name="frequency">
+                <option value="daily">Каждый день</option>
+                <option value="weekdays">Выбранные дни недели</option>
+              </select>
+            </label>
+            <fieldset id="schedule-weekdays" class="schedule-weekdays hidden">
+              <legend>Дни запуска</legend>
+              <label><input type="checkbox" name="weekday" value="1"> Пн</label>
+              <label><input type="checkbox" name="weekday" value="2"> Вт</label>
+              <label><input type="checkbox" name="weekday" value="3"> Ср</label>
+              <label><input type="checkbox" name="weekday" value="4"> Чт</label>
+              <label><input type="checkbox" name="weekday" value="5"> Пт</label>
+              <label><input type="checkbox" name="weekday" value="6"> Сб</label>
+              <label><input type="checkbox" name="weekday" value="0"> Вс</label>
+            </fieldset>
+            <input type="hidden" name="time_zone">
+            <button class="button" type="submit">Сохранить расписание</button>
+            <p id="menu-schedule-status" class="menu-status" role="status" aria-live="polite"></p>
+          </form>
 
-      <form id="upload-menu-form" class="menu-source-form hidden">
-        <label>
-          Название меню
-          <input type="text" name="name" maxlength="100" required>
-        </label>
-        <label>
-          Изображение меню
-          <input type="file" name="image" accept="image/jpeg,image/png,image/webp"
-            required>
-        </label>
-        <button type="submit">Распознать изображение</button>
-      </form>
-
-      <div id="manual-menu-panel" class="menu-source-form hidden">
-        <p id="manual-menu-hint">
-          Добавленные блюда сохраняются в «Моём меню», пока вы их не удалите.
-        </p>
-        <form id="manual-dish-form" class="hidden">
-          <h3>Добавить блюдо</h3>
-          <label>
-            Название блюда
-            <input type="text" name="name" maxlength="200" required>
-          </label>
-          <div class="manual-nutrients">
-            <label>
-              Вес порции, г
-              <input type="number" name="portion_weight_g" min="0.1"
-                step="any" required>
-            </label>
-            <label>
-              Калории, ккал
-              <input type="number" name="calories" min="0" step="any" required>
-            </label>
-            <label>
-              Белки, г
-              <input type="number" name="protein" min="0" step="any" required>
-            </label>
-            <label>
-              Жиры, г
-              <input type="number" name="fat" min="0" step="any" required>
-            </label>
-            <label>
-              Углеводы, г
-              <input type="number" name="carbs" min="0" step="any" required>
-            </label>
+          <div id="schedule-error-notice" class="schedule-error-notice hidden" role="alert"
+            aria-labelledby="schedule-error-title">
+            <div class="schedule-error-heading">
+              <h3 id="schedule-error-title">Не удалось подготовить меню</h3>
+              <div class="schedule-error-actions">
+                <button class="button" id="hide-schedule-errors" type="button">Скрыть</button>
+                <button class="button" id="clear-schedule-errors" type="button">
+                  Очистить журнал
+                </button>
+              </div>
+            </div>
+            <p>
+              Журнал содержит ошибки запросов и успешные повторы после них.
+              Для распознавания также указан номер фрагмента меню.
+            </p>
+            <ol id="schedule-error-attempts"></ol>
           </div>
-          <p class="form-hint">Укажите КБЖУ для одной порции.</p>
-          <button type="submit">Добавить блюдо в меню</button>
+          <button class="button" id="show-schedule-errors" class="schedule-error-reopen hidden" type="button">
+            Показать подробности последнего сбоя
+          </button>
+        </dialog>
+
+        <form id="upload-menu-form" class="menu-source-form hidden">
+          <label>
+            Название меню
+            <input type="text" name="name" maxlength="100" required>
+          </label>
+          <label>
+            Изображение меню
+            <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+          </label>
+          <button class="button" type="submit">Распознать изображение</button>
         </form>
+
+        <div id="manual-menu-panel" class="menu-source-form hidden">
+          <p id="manual-menu-hint">
+            Добавленные блюда сохраняются в «Моём меню», пока вы их не удалите.
+          </p>
+          <button class="button" id="open-manual-dish-dialog" type="button" disabled>
+            Добавить блюдо
+          </button>
+        </div>
+
+        <div class="meal-plan-actions">
+          <button class="button" id="open-meal-plan" type="button" disabled>
+            Составить план
+          </button>
+        </div>
+
+        <p id="menuStatus" class="menu-status" role="status" aria-live="polite" aria-busy="false"></p>
+
+        <div class="menu-actions" aria-label="Управление меню">
+          <button class="button" id="clear-menu-button" class="menu-clear-button" type="button" disabled>
+            Очистить меню
+          </button>
+          <button class="button" id="open-menu-schedule" class="schedule-open-button" type="button"
+            aria-haspopup="dialog" aria-controls="menu-schedule-dialog">
+            Планировщик
+            <span id="schedule-error-badge" class="schedule-error-badge hidden">
+              Ошибка
+            </span>
+          </button>
+        </div>
       </div>
 
-      <div class="meal-plan-actions">
-        <button id="open-meal-plan" type="button" disabled>
-          Составить план
-        </button>
+      <div id="menu-catalog-container"></div>
+    </dialog>
+
+    <dialog id="manual-dish-dialog" class="meal-plan-dialog manual-dish-dialog" aria-labelledby="manual-dish-title">
+      <div class="meal-plan-modal-heading">
+        <h2 id="manual-dish-title">Добавить блюдо</h2>
+        <button class="button" id="close-manual-dish-dialog" class="dialog-close-button" type="button"
+          aria-label="Закрыть">Закрыть</button>
       </div>
+      <form id="manual-dish-form" class="manual-dish-form">
+        <label>
+          Название блюда
+          <input type="text" name="name" maxlength="200" required>
+        </label>
+        <div class="manual-nutrients">
+          <label>
+            Вес порции, г
+            <input type="number" name="portion_weight_g" min="0.1" step="any" required>
+          </label>
+          <label>
+            Калории, ккал
+            <input type="number" name="calories" min="0" step="any" required>
+          </label>
+          <label>
+            Белки, г
+            <input type="number" name="protein" min="0" step="any" required>
+          </label>
+          <label>
+            Жиры, г
+            <input type="number" name="fat" min="0" step="any" required>
+          </label>
+          <label>
+            Углеводы, г
+            <input type="number" name="carbs" min="0" step="any" required>
+          </label>
+        </div>
+        <p class="form-hint">Укажите КБЖУ для одной порции.</p>
+        <div class="meal-plan-dialog-actions">
+          <button class="button" id="cancel-manual-dish" type="button">Отмена</button>
+          <button class="button" type="submit">Добавить в меню</button>
+        </div>
+      </form>
+    </dialog>
 
-      <p id="menuStatus" class="menu-status" role="status" aria-live="polite"
-        aria-busy="false"></p>
-    </section>
-
-    <dialog id="meal-plan-dialog" class="meal-plan-dialog"
-      aria-labelledby="meal-plan-dialog-title">
+    <dialog id="meal-plan-dialog" class="meal-plan-dialog" aria-labelledby="meal-plan-dialog-title">
       <h2 id="meal-plan-dialog-title">Выберите меню для плана</h2>
       <p>
         Можно выбрать одно, два или три меню. Используются блюда с полным КБЖУ.
@@ -264,34 +287,30 @@
         загрузите актуальное меню и запросите новый план.
       </p>
       <fieldset id="meal-plan-menu-options" class="meal-plan-menu-options"></fieldset>
-      <p id="meal-plan-dialog-status" class="meal-plan-status" role="status"
-        aria-live="polite" aria-busy="false"></p>
+      <p id="meal-plan-dialog-status" class="meal-plan-status" role="status" aria-live="polite" aria-busy="false"></p>
       <div class="meal-plan-dialog-actions">
-        <button id="cancel-meal-plan" type="button">Отмена</button>
-        <button id="generate-meal-plan" type="button" disabled>
+        <button class="button" id="cancel-meal-plan" type="button">Отмена</button>
+        <button class="button" id="generate-meal-plan" type="button" disabled>
           Составить варианты
         </button>
       </div>
     </dialog>
 
-    <dialog id="meal-plan-results"
-      class="meal-plan-dialog meal-plan-results-dialog"
+    <dialog id="meal-plan-results" class="meal-plan-dialog meal-plan-results-dialog"
       aria-labelledby="meal-plan-results-title">
       <div class="meal-plan-modal-heading">
         <h2 id="meal-plan-results-title">Варианты плана питания</h2>
         <div class="meal-plan-dialog-actions">
-          <button id="new-meal-plan" type="button">Составить новый план</button>
-          <button id="close-meal-plan-results" type="button">Закрыть</button>
+          <button class="button" id="new-meal-plan" type="button">Составить новый план</button>
+          <button class="button" id="close-meal-plan-results" type="button">Закрыть</button>
         </div>
       </div>
       <p id="meal-plan-summary" class="meal-plan-summary"></p>
       <div id="meal-plan-list"></div>
-      <p id="meal-plan-result-status" class="meal-plan-status" role="status"
-        aria-live="polite"></p>
+      <p id="meal-plan-result-status" class="meal-plan-status" role="status" aria-live="polite"></p>
     </dialog>
 
-    <dialog id="edit-dish-dialog" class="meal-plan-dialog dish-edit-dialog"
-      aria-labelledby="edit-dish-title">
+    <dialog id="edit-dish-dialog" class="meal-plan-dialog dish-edit-dialog" aria-labelledby="edit-dish-title">
       <h2 id="edit-dish-title">Изменить блюдо</h2>
       <form id="edit-dish-form">
         <label>
@@ -321,18 +340,21 @@
           </label>
         </div>
         <p class="form-hint">Пустое поле означает, что показатель не указан.</p>
-        <p id="edit-dish-status" class="meal-plan-status" role="status"
-          aria-live="polite"></p>
+        <p id="edit-dish-status" class="meal-plan-status" role="status" aria-live="polite"></p>
         <div class="meal-plan-dialog-actions">
-          <button id="cancel-edit-dish" type="button">Отмена</button>
-          <button type="submit">Сохранить</button>
+          <button class="button" id="cancel-edit-dish" type="button">Отмена</button>
+          <button class="button" type="submit">Сохранить</button>
         </div>
       </form>
     </dialog>
 
     <!-- Приёмы пищи -->
     <section class="panel">
-      <h2>Приёмы пищи</h2>
+      <div class="panel-header">
+        <h2>Приёмы пищи</h2>
+        <button id="open-menu-dialog" type="button" class="svg-button home-menu-button" aria-haspopup="dialog"
+          aria-controls="menu-dialog"></button>
+      </div>
       <div id="meals"></div>
     </section>
 
@@ -340,4 +362,5 @@
 
   <script src="app.js"></script>
 </body>
+
 </html>

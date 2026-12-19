@@ -1,4 +1,3 @@
-
 :root {
     font-family: Inter, "Segoe UI", Arial, sans-serif;
     color: #22352d;
@@ -30,13 +29,13 @@ body {
     line-height: 1.5;
 }
 
-button,
+.button,
 input,
 select {
     font: inherit;
 }
 
-button {
+.button {
     border: 0;
     border-radius: 10px;
     padding: 10px 16px;
@@ -47,18 +46,18 @@ button {
     transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
 }
 
-button:hover:not(:disabled) {
+.button:hover:not(:disabled) {
     background: var(--green-900);
     box-shadow: 0 5px 12px rgb(23 60 46 / 16%);
     transform: translateY(-1px);
 }
-
-button:disabled {
+    
+.button:disabled {
     opacity: 0.55;
     cursor: not-allowed;
 }
 
-button:focus-visible,
+.button:focus-visible,
 input:focus-visible,
 select:focus-visible {
     outline: 3px solid rgb(77 139 99 / 30%);
@@ -88,6 +87,69 @@ header p {
     margin: 10px 0 0;
     color: var(--ink-muted);
     font-size: 16px;
+}
+
+.goals-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.goals-summary div {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: #f8faf7;
+}
+
+.goals-summary strong {
+    display: block;
+    color: var(--green-900);
+    font-size: 17px;
+}
+
+.goals-summary span {
+    display: block;
+    margin-top: 2px;
+    color: var(--ink-muted);
+    font-size: 12px;
+}
+
+.goals-status {
+    min-height: 1.5em;
+    margin: 8px 0 0;
+    color: var(--ink-muted);
+    font-size: 13px;
+}
+
+#goals-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 14px;
+}
+
+#goals-form label {
+    display: grid;
+    gap: 6px;
+    color: #4a5d53;
+    font-size: 13px;
+    font-weight: 650;
+}
+
+#goals-form input {
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 11px;
+    border: 1px solid #dce5dc;
+    border-radius: 10px;
+}
+
+#goals-form #goals-dialog-status,
+#goals-form .meal-plan-dialog-actions {
+    grid-column: 1 / -1;
 }
 
 .panel {
@@ -472,7 +534,6 @@ header p {
     gap: 12px;
     margin-top: 16px;
     padding-top: 12px;
-    border-top: 1px solid var(--border);
 }
 
 .diary-clear-button {
@@ -513,6 +574,19 @@ header p {
 
 .meal-plan-results-dialog {
     width: min(960px, calc(100vw - 32px));
+}
+
+.menu-dialog {
+    width: min(980px, calc(100vw - 32px));
+    max-height: min(88vh, 820px);
+}
+
+.menu-dialog-heading {
+    margin-bottom: 14px;
+}
+
+#menu-catalog-container .menu-catalog {
+    margin: 16px 0 0;
 }
 
 .schedule-dialog {
@@ -750,8 +824,8 @@ header p {
     color: #263a30;
 }
 
-.menu-source-form > button,
-.menu-source-form > form > button {
+.menu-source-form>button,
+.menu-source-form>form>button {
     justify-self: start;
 }
 
@@ -771,12 +845,12 @@ header p {
     display: none;
 }
 
-.menu-schedule-form > button,
-.menu-schedule-form > #menu-schedule-status {
+.menu-schedule-form>button,
+.menu-schedule-form>#menu-schedule-status {
     grid-column: 1 / -1;
 }
 
-.menu-schedule-form > label {
+.menu-schedule-form>label {
     display: block;
     color: #4a5d53;
     font-size: 13px;
@@ -1013,6 +1087,98 @@ header p {
     cursor: not-allowed;
 }
 
+.catalog-icon-button {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    align-items: center;
+    justify-content: center;
+    padding: 11px;
+    border: 1px solid #d7e6d7;
+    background: #edf5eb;
+    color: var(--green-700);
+}
+
+.catalog-icon-button svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.catalog-icon-button::after {
+    position: absolute;
+    right: 50%;
+    bottom: calc(100% + 8px);
+    z-index: 20;
+    width: max-content;
+    max-width: 220px;
+    transform: translateX(50%) translateY(4px);
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: #173c2e;
+    color: #fff;
+    content: attr(data-tooltip);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.catalog-icon-button:hover::after,
+.catalog-icon-button:focus-visible::after {
+    transform: translateX(50%) translateY(0);
+    opacity: 1;
+}
+
+.manual-dish-dialog {
+    overflow: visible;
+}
+
+.manual-dish-dialog .meal-plan-modal-heading {
+    align-items: center;
+    flex-direction: row;
+}
+
+.manual-dish-dialog .meal-plan-modal-heading h2 {
+    min-width: 0;
+}
+
+.manual-dish-dialog .dialog-close-button {
+    flex: 0 0 auto;
+    min-height: 44px;
+}
+
+.manual-dish-form {
+    display: grid;
+    gap: 12px;
+    margin-top: 14px;
+}
+
+.manual-dish-form label {
+    display: grid;
+    gap: 6px;
+    color: #4a5d53;
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.manual-dish-form input {
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 11px;
+    border: 1px solid #dce5dc;
+    border-radius: 10px;
+    background: #fff;
+    color: #263a30;
+}
+
 .catalog-controls .remove-menu-dish {
     border: 1px solid #f0d7d2;
     background: #fff8f6;
@@ -1036,6 +1202,63 @@ header p {
     min-width: 58px;
     padding: 8px 5px;
     text-align: center;
+}
+
+.menu-dialog-heading,
+.panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+}
+
+.panel-header h2 {
+    margin: 0;
+}
+
+.svg-button {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background-color: transparent;
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+    flex-shrink: 0;
+    border: none;
+    outline: none;
+    cursor: pointer;
+}
+
+.svg-button:hover:not(:disabled) {
+    transform: scale(1.05);
+}
+
+.svg-button:active:not(:disabled) {
+    transform: scale(0.9);
+}
+
+.goals-edit-button {
+    background-image: url("./img/edit.svg");
+}
+
+.diary-clear-button {
+    background-image: url("./img/clear.svg");
+}
+
+.home-menu-button {
+    background-image: url("./img/add.svg");
+}
+
+.close-menu-dialog,
+.close-goals-dialog {
+    background-image: url("./img/close.svg");  
+}
+
+.goals-edit-button img {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 @media (max-width: 760px) {
@@ -1064,12 +1287,17 @@ header p {
 
 @media (max-width: 540px) {
     .container {
-        width: min(100% - 24px, 980px);
-        padding-top: 22px;
+        width: 100%;
+        padding: 14px 10px 56px;
     }
 
     header {
-        padding: 8px 4px 17px;
+        padding: 8px 6px 14px;
+    }
+
+    header h1 {
+        font-size: 28px;
+        letter-spacing: -1px;
     }
 
     header p {
@@ -1078,9 +1306,9 @@ header p {
 
     .panel,
     .menu-catalog {
-        margin: 12px 0;
-        padding: 18px;
-        border-radius: 16px;
+        margin: 10px 0;
+        padding: 16px 14px;
+        border-radius: 14px;
     }
 
     .panel h2,
@@ -1113,13 +1341,42 @@ header p {
     }
 
     #goals-form {
-        grid-template-columns: 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
     }
 
     #goals-form button,
     #goals-form #status {
         grid-column: auto;
+    }
+
+    #goals-form button {
+        grid-column: 1 / -1;
+        width: 100%;
+        min-height: 44px;
+    }
+
+    #goals-form #status {
+        grid-column: 1 / -1;
+    }
+
+    .goals-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .goals-summary div {
+        padding: 10px;
+    }
+
+    #goals-form {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .menu-dialog {
+        width: calc(100vw - 20px);
+        max-height: calc(100vh - 20px);
+        padding: 16px 12px;
     }
 
     .totals {
@@ -1136,21 +1393,115 @@ header p {
 
     .dish-item {
         align-items: flex-start;
+        flex-direction: column;
         gap: 10px;
         padding: 12px;
     }
 
     .dish-item button {
-        padding: 7px 9px;
+        width: 100%;
+        min-height: 44px;
+        padding: 9px 12px;
+    }
+
+    .diary-clear-button {
+        min-height: 44px;
+    }
+
+    .date-navigation button {
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
     }
 
     .catalog-controls {
-        flex-wrap: wrap;
+        display: grid;
+        width: 100%;
+        grid-template-columns: 58px minmax(0, 1fr) 44px;
+        gap: 8px;
+    }
+
+    .catalog-controls .quantity-input {
+        grid-column: 1;
+        grid-row: 1;
+        width: 58px;
+    }
+
+    .catalog-controls .meal-select {
+        grid-column: 2;
+        grid-row: 1;
+        width: 100%;
+        min-height: 44px;
+    }
+
+    .catalog-controls .add-catalog-dish {
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    .catalog-controls .edit-menu-dish,
+    .catalog-controls .remove-menu-dish {
+        grid-row: 2;
+    }
+
+    .catalog-controls .edit-menu-dish {
+        grid-column: 1;
+    }
+
+    .catalog-controls .remove-menu-dish {
+        grid-column: 2;
+    }
+
+    .catalog-icon-button {
+        width: 44px;
+        height: 44px;
+    }
+
+    .manual-dish-dialog {
+        overflow-y: auto;
+    }
+
+    .manual-dish-form .manual-nutrients {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .quantity-input {
         width: 54px;
         min-width: 54px;
+    }
+
+    .menu-modes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+    }
+
+    .menu-modes button {
+        min-height: 44px;
+        padding: 8px 4px;
+        font-size: 12px;
+    }
+
+    .menu-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 12px 0 0;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+    }
+
+    .menu-actions button {
+        min-height: 44px;
+        padding: 8px;
+        font-size: 12px;
+    }
+
+    .menu-source-form>button,
+    .menu-source-form>form>button,
+    .meal-plan-actions,
+    .meal-plan-actions button {
+        width: 100%;
+        min-height: 44px;
     }
 
     .sticky-daily-totals {
@@ -1167,8 +1518,8 @@ header p {
         grid-template-columns: 1fr;
     }
 
-    .menu-schedule-form > button,
-    .menu-schedule-form > #menu-schedule-status,
+    .menu-schedule-form>button,
+    .menu-schedule-form>#menu-schedule-status,
     .schedule-weekdays {
         grid-column: auto;
     }
@@ -1202,6 +1553,7 @@ header p {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
     *,
     *::before,
     *::after {

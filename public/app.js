@@ -32,9 +32,24 @@ const editDishForm = document.getElementById('edit-dish-form');
 const editDishStatus = document.getElementById('edit-dish-status');
 const manualMenuPanel = document.getElementById('manual-menu-panel');
 const manualDishForm = document.getElementById('manual-dish-form');
+const manualDishDialog = document.getElementById('manual-dish-dialog');
+const openManualDishDialogButton =
+    document.getElementById('open-manual-dish-dialog');
+const closeManualDishDialogButton =
+    document.getElementById('close-manual-dish-dialog');
+const cancelManualDishButton =
+    document.getElementById('cancel-manual-dish');
 const mealsElement = document.getElementById('meals');
 const totalsElement = document.getElementById('totals');
 const warningElement = document.getElementById('approximateWarning');
+const goalsDialog = document.getElementById('goals-dialog');
+const openGoalsDialogButton = document.getElementById('open-goals-dialog');
+const closeGoalsDialogButton = document.getElementById('close-goals-dialog');
+const cancelGoalsDialogButton = document.getElementById('cancel-goals-dialog');
+const goalsDialogStatus = document.getElementById('goals-dialog-status');
+const menuDialog = document.getElementById('menu-dialog');
+const openMenuDialogButton = document.getElementById('open-menu-dialog');
+const closeMenuDialogButton = document.getElementById('close-menu-dialog');
 const clearDiaryButton = document.getElementById('clear-diary-button');
 const clearDiaryStatus = document.getElementById('diary-clear-status');
 const dailyTotalsPanel = document.getElementById('dailyTotalsPanel');
@@ -355,8 +370,15 @@ async function loadGoals() {
             document.getElementById('fat').value = goals.fat;
             document.getElementById('carbs').value = goals.carbs;
 
-            statusElement.textContent =
-                'Загружены ранее сохранённые цели';
+            document.getElementById('calories-summary').textContent =
+                formatNumber(goals.calories);
+            document.getElementById('protein-summary').textContent =
+                formatNumber(goals.protein);
+            document.getElementById('fat-summary').textContent =
+                formatNumber(goals.fat);
+            document.getElementById('carbs-summary').textContent =
+                formatNumber(goals.carbs);
+            statusElement.textContent = 'Цели загружены';
         }
     } catch (error) {
         statusElement.textContent = error.message;
@@ -391,6 +413,16 @@ form.addEventListener('submit', async (event) => {
         }
 
         statusElement.textContent = 'Цели успешно сохранены';
+        document.getElementById('calories-summary').textContent =
+            formatNumber(goals.calories);
+        document.getElementById('protein-summary').textContent =
+            formatNumber(goals.protein);
+        document.getElementById('fat-summary').textContent =
+            formatNumber(goals.fat);
+        document.getElementById('carbs-summary').textContent =
+            formatNumber(goals.carbs);
+        goalsDialogStatus.textContent = 'Цели успешно сохранены';
+        goalsDialog.close();
         await loadDiary();
         clearMealPlanResults();
 
@@ -437,11 +469,8 @@ function createCatalog() {
     catalogElement.appendChild(searchCount);
     catalogElement.appendChild(catalogList);
 
-    // Размещаем каталог перед приёмами пищи
-    mealsElement.parentElement.insertBefore(
-        catalogElement,
-        mealsElement
-    );
+    document.getElementById('menu-catalog-container')
+        .appendChild(catalogElement);
 }
 
 function getMenuSource(mode) {
@@ -480,7 +509,7 @@ function updateManualDishForm() {
     const canAddDish = menuMode === 'manual' &&
         currentMenu?.source === 'manual';
 
-    manualDishForm.classList.toggle('hidden', !canAddDish);
+    openManualDishDialogButton.disabled = !canAddDish;
 }
 
 async function openMyMenu() {
@@ -1031,6 +1060,28 @@ document.querySelectorAll('[data-menu-mode]').forEach(button => {
     });
 });
 
+openGoalsDialogButton.addEventListener('click', () => {
+    goalsDialogStatus.textContent = '';
+    goalsDialog.showModal();
+});
+closeGoalsDialogButton.addEventListener('click', () => goalsDialog.close());
+cancelGoalsDialogButton.addEventListener('click', () => goalsDialog.close());
+goalsDialog.addEventListener('click', event => {
+    if (event.target === goalsDialog) {
+        goalsDialog.close();
+    }
+});
+
+openMenuDialogButton.addEventListener('click', () => {
+    menuDialog.showModal();
+});
+closeMenuDialogButton.addEventListener('click', () => menuDialog.close());
+menuDialog.addEventListener('click', event => {
+    if (event.target === menuDialog) {
+        menuDialog.close();
+    }
+});
+
 openMenuScheduleButton.addEventListener('click', () => {
     menuScheduleDialog.showModal();
 });
@@ -1264,6 +1315,26 @@ document.getElementById('upload-menu-form').addEventListener('submit', async eve
     });
 });
 
+openManualDishDialogButton.addEventListener('click', () => {
+    manualDishDialog.showModal();
+    const nameInput = manualDishForm.elements.namedItem('name');
+    window.requestAnimationFrame(() => nameInput.focus());
+});
+
+function closeManualDishDialog() {
+    manualDishDialog.close();
+    manualDishForm.reset();
+}
+
+closeManualDishDialogButton.addEventListener('click', closeManualDishDialog);
+cancelManualDishButton.addEventListener('click', closeManualDishDialog);
+
+manualDishDialog.addEventListener('click', event => {
+    if (event.target === manualDishDialog) {
+        closeManualDishDialog();
+    }
+});
+
 manualDishForm.addEventListener('submit', async event => {
     event.preventDefault();
     const activeMenu = currentMenu;
@@ -1302,6 +1373,7 @@ manualDishForm.addEventListener('submit', async event => {
         form.reset();
         await loadMenus();
         setMenuStatus(`Блюдо «${dish.name}» добавлено в меню.`);
+        manualDishDialog.close();
     } catch (error) {
         setMenuStatus(error.message);
     } finally {
@@ -1400,6 +1472,23 @@ async function clearActiveMenu() {
 }
 
 // Отображаем каталог
+function createCatalogIconButton(type, label, className) {
+    const icons = {
+        add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+        edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 6.5l4 4M4 20l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L4 20z"/></svg>',
+        remove: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M8 7l1 13h6l1-13M10 11v5M14 11v5"/></svg>'
+    };
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `catalog-icon-button ${className}`;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('data-tooltip', label);
+    button.innerHTML = icons[type];
+    return button;
+}
+
 function renderCatalog() {
     if (!catalogList) return;
 
@@ -1499,9 +1588,11 @@ function renderCatalog() {
         }
 
         // Кнопка добавления
-        const addButton = document.createElement('button');
-        addButton.type = 'button';
-        addButton.textContent = 'Добавить';
+        const addButton = createCatalogIconButton(
+            'add',
+            'Добавить в приём пищи',
+            'add-catalog-dish'
+        );
         addButton.disabled = true;
 
         mealSelect.addEventListener('change', () => {
@@ -1530,24 +1621,21 @@ function renderCatalog() {
         controls.appendChild(mealSelect);
         controls.appendChild(addButton);
 
-        const editButton = document.createElement('button');
-        editButton.type = 'button';
-        editButton.className = 'edit-menu-dish';
-        editButton.textContent = 'Изменить';
-        editButton.setAttribute('aria-label', `Изменить ${dish.name}`);
+        const editButton = createCatalogIconButton(
+            'edit',
+            `Изменить ${dish.name}`,
+            'edit-menu-dish'
+        );
         editButton.addEventListener('click', () =>
             openDishEditDialog(activeMenu, dish)
         );
         controls.appendChild(editButton);
 
         if (activeMenu?.source === 'manual') {
-            const removeButton = document.createElement('button');
-            removeButton.type = 'button';
-            removeButton.className = 'remove-menu-dish';
-            removeButton.textContent = 'Удалить';
-            removeButton.setAttribute(
-                'aria-label',
-                `Удалить ${dish.name} из Моего меню`
+            const removeButton = createCatalogIconButton(
+                'remove',
+                `Удалить ${dish.name} из Моего меню`,
+                'remove-menu-dish'
             );
             removeButton.addEventListener('click', () =>
                 deleteMenuDish(activeMenu.id, dish)
