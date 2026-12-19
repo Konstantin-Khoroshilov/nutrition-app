@@ -1094,11 +1094,6 @@ header p {
     gap: 8px;
 }
 
-.catalog-controls button {
-    padding: 9px 13px;
-    font-size: 13px;
-}
-
 .catalog-controls button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -1363,6 +1358,16 @@ header p {
         grid-column: 1 / -1;
     }
 
+    .catalog-controls {
+        gap: 5px;
+    }
+
+    .meal-select {
+        min-height: 30px;
+        height: 30px;
+        padding: 0px 8px;
+    }
+
     .goals-summary {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
@@ -1395,22 +1400,13 @@ header p {
     }
 
     .dish-item {
-        align-items: flex-start;
-        flex-direction: column;
         gap: 10px;
         padding: 12px;
     }
 
-    .dish-item button {
-        width: 100%;
-        min-height: 44px;
-        padding: 9px 12px;
-    }
-
     .dish-item .remove-diary-entry {
-        width: 44px;
-        min-height: 44px;
-        padding: 11px;
+        width: 30px;
+        min-height: 30px;
     }
 
     .diary-clear-button {
@@ -1423,47 +1419,10 @@ header p {
         height: 44px;
     }
 
-    .catalog-controls {
-        display: grid;
-        width: 100%;
-        grid-template-columns: 58px minmax(0, 1fr) 44px;
-        gap: 8px;
-    }
-
-    .catalog-controls .quantity-input {
-        grid-column: 1;
-        grid-row: 1;
-        width: 58px;
-    }
-
-    .catalog-controls .meal-select {
-        grid-column: 2;
-        grid-row: 1;
-        width: 100%;
-        min-height: 44px;
-    }
-
-    .catalog-controls .add-catalog-dish {
-        grid-column: 3;
-        grid-row: 1;
-    }
-
-    .catalog-controls .edit-menu-dish,
-    .catalog-controls .remove-menu-dish {
-        grid-row: 2;
-    }
-
-    .catalog-controls .edit-menu-dish {
-        grid-column: 1;
-    }
-
-    .catalog-controls .remove-menu-dish {
-        grid-column: 2;
-    }
-
     .catalog-icon-button {
-        width: 44px;
-        height: 44px;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
     }
 
     .manual-dish-dialog {
@@ -1475,8 +1434,10 @@ header p {
     }
 
     .quantity-input {
-        width: 54px;
-        min-width: 54px;
+        width: 30px;
+        min-width: 30px;
+        height: 30px;
+        min-height: 30px;
     }
 
     .menu-modes {
@@ -1556,9 +1517,7 @@ header p {
     }
 
     .meal-plan-modal-heading .meal-plan-dialog-actions {
-        width: 100%;
         justify-content: flex-start;
-        flex-wrap: wrap;
     }
 
     .dish-edit-nutrients {
