@@ -5,7 +5,7 @@ const dateInput = document.getElementById('diaryDate');
 const previousDayButton = document.getElementById('previousDay');
 const nextDayButton = document.getElementById('nextDay');
 const menuStatus = document.getElementById('menuStatus');
-const clearMenuButton = document.getElementById('clear-menu-button');
+let clearMenuButton;
 const openMenuScheduleButton = document.getElementById('open-menu-schedule');
 const closeMenuScheduleButton = document.getElementById('close-menu-schedule');
 const menuScheduleDialog = document.getElementById('menu-schedule-dialog');
@@ -28,13 +28,13 @@ const mealPlanSummary = document.getElementById('meal-plan-summary');
 const mealPlanList = document.getElementById('meal-plan-list');
 const mealPlanResultStatus = document.getElementById('meal-plan-result-status');
 const editDishDialog = document.getElementById('edit-dish-dialog');
+const closeEditDishDialogButton =
+    document.getElementById('close-edit-dish-dialog');
 const editDishForm = document.getElementById('edit-dish-form');
 const editDishStatus = document.getElementById('edit-dish-status');
-const manualMenuPanel = document.getElementById('manual-menu-panel');
 const manualDishForm = document.getElementById('manual-dish-form');
 const manualDishDialog = document.getElementById('manual-dish-dialog');
-const openManualDishDialogButton =
-    document.getElementById('open-manual-dish-dialog');
+let openManualDishDialogButton;
 const closeManualDishDialogButton =
     document.getElementById('close-manual-dish-dialog');
 const cancelManualDishButton =
@@ -91,6 +91,7 @@ let editingMenuDish = null;
 let activeMenuName;
 let activeMenuDate;
 let catalogElement;
+let catalogHeaderActions;
 let searchInput;
 let searchCount;
 let catalogList;
@@ -290,9 +291,11 @@ function updateClearDiaryButton() {
 function updateMealPlanButton() {
     const hasPlanForDate = generatedMealPlan &&
         generatedMealPlan.date === dateInput.value;
-    openMealPlanButton.textContent = hasPlanForDate
+    const label = hasPlanForDate
         ? 'План питания на этот день'
         : 'Составить план';
+    openMealPlanButton.title = label;
+    openMealPlanButton.setAttribute('aria-label', label);
 }
 
 function setMenuProcessing(isProcessing) {
@@ -345,7 +348,7 @@ function loadSelectedDate() {
 // Форматируем числа
 function formatNumber(value) {
     if (value === null || value === undefined) {
-        return 'нет данных';
+        return '...';
     }
 
     return Number(value).toLocaleString('ru-RU', {
@@ -436,8 +439,42 @@ function createCatalog() {
     catalogElement = document.createElement('section');
     catalogElement.className = 'menu-catalog';
 
+    const headingRow = document.createElement('div');
+    headingRow.className = 'catalog-heading-row';
+
     const heading = document.createElement('h2');
     heading.textContent = 'Блюда меню';
+
+    catalogHeaderActions = document.createElement('div');
+    catalogHeaderActions.className = 'catalog-header-actions';
+
+    openManualDishDialogButton = document.createElement('button');
+    openManualDishDialogButton.type = 'button';
+    openManualDishDialogButton.className =
+        'svg-button add-manual-dish-button';
+    openManualDishDialogButton.title = 'Добавить блюдо';
+    openManualDishDialogButton.setAttribute(
+        'aria-label',
+        'Добавить блюдо'
+    );
+
+    clearMenuButton = document.createElement('button');
+    clearMenuButton.type = 'button';
+    clearMenuButton.className = 'svg-button clear-menu-button';
+    clearMenuButton.title = 'Очистить меню';
+    clearMenuButton.setAttribute('aria-label', 'Очистить меню');
+
+    headingRow.append(heading, catalogHeaderActions);
+    catalogHeaderActions.append(
+        openManualDishDialogButton,
+        clearMenuButton
+    );
+    clearMenuButton.addEventListener('click', clearActiveMenu);
+    openManualDishDialogButton.addEventListener('click', () => {
+        manualDishDialog.showModal();
+        const nameInput = manualDishForm.elements.namedItem('name');
+        window.requestAnimationFrame(() => nameInput.focus());
+    });
 
     const menuInfo = document.createElement('div');
     menuInfo.className = 'menu-current-info';
@@ -463,7 +500,7 @@ function createCatalog() {
 
     searchInput.addEventListener('input', renderCatalog);
 
-    catalogElement.appendChild(heading);
+    catalogElement.appendChild(headingRow);
     catalogElement.appendChild(menuInfo);
     catalogElement.appendChild(searchInput);
     catalogElement.appendChild(searchCount);
@@ -509,7 +546,13 @@ function updateManualDishForm() {
     const canAddDish = menuMode === 'manual' &&
         currentMenu?.source === 'manual';
 
-    openManualDishDialogButton.disabled = !canAddDish;
+    if (openManualDishDialogButton) {
+        openManualDishDialogButton.disabled = !canAddDish;
+        openManualDishDialogButton.classList.toggle(
+            'hidden',
+            !canAddDish
+        );
+    }
 }
 
 async function openMyMenu() {
@@ -837,7 +880,7 @@ function createMealPlanCard(plan, planData) {
 
     const applyButton = document.createElement('button');
     applyButton.type = 'button';
-    applyButton.className = 'meal-plan-apply';
+    applyButton.className = 'button meal-plan-apply';
     const isSelectedPlan = planData.selected_plan_id === plan.id;
     applyButton.textContent = isSelectedPlan
         ? 'Этот план уже в дневнике'
@@ -957,12 +1000,11 @@ async function applyMealPlan(plan, planData) {
         planData.selected_plan_id = plan.id;
         generatedMealPlan = planData;
         dateInput.value = planData.date;
-        renderMealPlans(planData);
         await loadDiary();
-        setMealPlanStatus(
-            mealPlanResultStatus,
-            `План выбран и сохранён в дневнике за ${planData.date}.`
-        );
+        setMealPlanStatus(mealPlanResultStatus, '');
+        if (mealPlanResults.open) {
+            mealPlanResults.close();
+        }
     } catch (error) {
         renderMealPlans(planData);
         setMealPlanStatus(mealPlanResultStatus, error.message);
@@ -989,7 +1031,6 @@ function setMenuMode(mode) {
         .classList.toggle('hidden', mode !== 'url');
     document.getElementById('upload-menu-form')
         .classList.toggle('hidden', mode !== 'upload');
-    manualMenuPanel.classList.toggle('hidden', mode !== 'manual');
     setMenuStatus('');
     updateActiveMenuInfo();
     updateManualDishForm();
@@ -1199,7 +1240,6 @@ clearScheduleErrorsButton.addEventListener('click', async () => {
     }
 });
 
-clearMenuButton.addEventListener('click', clearActiveMenu);
 openMealPlanButton.addEventListener('click', () => openMealPlanChooser());
 generateMealPlanButton.addEventListener('click', generateMealPlan);
 document.getElementById('cancel-meal-plan').addEventListener('click', () => {
@@ -1212,6 +1252,8 @@ newMealPlanButton.addEventListener('click', () => {
     openMealPlanChooser(true);
 });
 document.getElementById('cancel-edit-dish')
+    .addEventListener('click', () => editDishDialog.close());
+closeEditDishDialogButton
     .addEventListener('click', () => editDishDialog.close());
 mealPlanDialog.addEventListener('cancel', event => {
     if (mealPlanGenerating) {
@@ -1313,12 +1355,6 @@ document.getElementById('upload-menu-form').addEventListener('submit', async eve
             recognition_date: getToday()
         };
     });
-});
-
-openManualDishDialogButton.addEventListener('click', () => {
-    manualDishDialog.showModal();
-    const nameInput = manualDishForm.elements.namedItem('name');
-    window.requestAnimationFrame(() => nameInput.focus());
 });
 
 function closeManualDishDialog() {
@@ -1474,18 +1510,17 @@ async function clearActiveMenu() {
 // Отображаем каталог
 function createCatalogIconButton(type, label, className) {
     const icons = {
-        add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-        edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 6.5l4 4M4 20l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L4 20z"/></svg>',
-        remove: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M8 7l1 13h6l1-13M10 11v5M14 11v5"/></svg>'
+        add: 'add.svg',
+        edit: 'edit.svg',
+        remove: 'remove.svg'
     };
 
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `catalog-icon-button ${className}`;
+    button.className = `svg-button catalog-icon-button ${className}`;
     button.title = label;
     button.setAttribute('aria-label', label);
-    button.setAttribute('data-tooltip', label);
-    button.innerHTML = icons[type];
+    button.style.backgroundImage = `url("./img/${icons[type]}")`;
     return button;
 }
 
@@ -1534,7 +1569,7 @@ function renderCatalog() {
 
         const weight = dish.portion_weight_g !== null
             ? `${formatNumber(dish.portion_weight_g)} г`
-            : 'Вес не указан';
+            : '...';
 
         details.textContent =
             `${weight} · ` +
@@ -1770,7 +1805,7 @@ function renderMeals(entries) {
             details.textContent =
                 `${formatNumber(entry.portion_weight_g)} г · ` +
                 `${entry.calories === null
-                    ? 'калории неизвестны'
+                    ? 'ккал ...'
                     : formatNumber(entry.calories) + ' ккал'} · ` +
                 `Б ${formatNumber(entry.protein)} г · ` +
                 `Ж ${formatNumber(entry.fat)} г · ` +
@@ -1787,7 +1822,9 @@ function renderMeals(entries) {
 
             const deleteButton = document.createElement('button');
             deleteButton.type = 'button';
-            deleteButton.textContent = 'Удалить';
+            deleteButton.className = 'svg-button remove-diary-entry';
+            deleteButton.title = `Удалить ${entry.dish_name}`;
+            deleteButton.setAttribute('aria-label', `Удалить ${entry.dish_name}`);
 
             deleteButton.addEventListener('click', () => {
                 deleteEntry(entry.id);
@@ -1862,7 +1899,7 @@ function renderTotals(totals, goals, approximate) {
     };
 
     stickyDailyTotals.textContent =
-        `Итого за день: ${formatTotalWithDeviation('calories')} ккал · ` +
+        `Итого: ${formatTotalWithDeviation('calories')} ккал · ` +
         `Б ${formatTotalWithDeviation('protein')} г · ` +
         `Ж ${formatTotalWithDeviation('fat')} г · ` +
         `У ${formatTotalWithDeviation('carbs')} г`;

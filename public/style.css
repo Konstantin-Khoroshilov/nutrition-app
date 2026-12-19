@@ -377,15 +377,6 @@ header p {
     font-size: 12px;
 }
 
-.dish-item button {
-    flex: 0 0 auto;
-    padding: 8px 12px;
-    border: 1px solid #f0d7d2;
-    background: #fff8f6;
-    color: #a84c40;
-    font-size: 13px;
-}
-
 .dish-item button:hover:not(:disabled) {
     border-color: #e9bdb5;
     background: #fff0ed;
@@ -579,6 +570,7 @@ header p {
 .menu-dialog {
     width: min(980px, calc(100vw - 32px));
     max-height: min(88vh, 820px);
+    overflow-x: hidden;
 }
 
 .menu-dialog-heading {
@@ -594,10 +586,18 @@ header p {
 }
 
 .meal-plan-modal-heading {
+    position: sticky;
+    top: -24px;
+    z-index: 30;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
+    margin: -24px -24px 16px;
+    padding: 24px 24px 12px;
+    border-bottom: 1px solid rgb(227 234 226 / 70%);
+    background: rgb(255 255 255 / 96%);
+    backdrop-filter: blur(10px);
 }
 
 .meal-plan-modal-heading h2 {
@@ -949,11 +949,6 @@ header p {
     margin-top: 10px;
 }
 
-#manual-menu-panel {
-    grid-template-columns: 1fr;
-}
-
-#manual-menu-hint,
 .form-hint,
 .menu-status {
     margin: 2px 0;
@@ -1011,6 +1006,28 @@ header p {
 
 .menu-catalog h2 {
     margin-top: 0;
+}
+
+.catalog-heading-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.catalog-heading-row h2 {
+    margin: 0;
+}
+
+.catalog-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.catalog-header-actions .hidden {
+    display: none;
 }
 
 .dish-search {
@@ -1097,45 +1114,10 @@ header p {
     padding: 11px;
     border: 1px solid #d7e6d7;
     background: #edf5eb;
-    color: var(--green-700);
+    background-size: 22px 22px;
 }
 
-.catalog-icon-button svg {
-    width: 20px;
-    height: 20px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
 
-.catalog-icon-button::after {
-    position: absolute;
-    right: 50%;
-    bottom: calc(100% + 8px);
-    z-index: 20;
-    width: max-content;
-    max-width: 220px;
-    transform: translateX(50%) translateY(4px);
-    padding: 7px 9px;
-    border-radius: 8px;
-    background: #173c2e;
-    color: #fff;
-    content: attr(data-tooltip);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.25;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 150ms ease, transform 150ms ease;
-}
-
-.catalog-icon-button:hover::after,
-.catalog-icon-button:focus-visible::after {
-    transform: translateX(50%) translateY(0);
-    opacity: 1;
-}
 
 .manual-dish-dialog {
     overflow: visible;
@@ -1177,19 +1159,6 @@ header p {
     border-radius: 10px;
     background: #fff;
     color: #263a30;
-}
-
-.catalog-controls .remove-menu-dish {
-    border: 1px solid #f0d7d2;
-    background: #fff8f6;
-    color: #a84c40;
-}
-
-.catalog-controls .remove-menu-dish:hover:not(:disabled) {
-    border-color: #e9bdb5;
-    background: #fff0ed;
-    box-shadow: none;
-    transform: none;
 }
 
 .meal-select {
@@ -1250,9 +1219,43 @@ header p {
     background-image: url("./img/add.svg");
 }
 
+.plan-button {
+    background-image: url("./img/plan.svg");
+}
+
+.plan-edit-button {
+    background-image: url("./img/plan-edit.svg");
+}
+
+.remove-diary-entry,
+.remove-menu-dish {
+    background-image: url("./img/remove.svg");
+}
+
+.meal-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
 .close-menu-dialog,
-.close-goals-dialog {
+.close-goals-dialog,
+.close-menu-schedule,
+.close-manual-dish-dialog,
+.close-meal-plan-results,
+.close-edit-dish-dialog {
     background-image: url("./img/close.svg");  
+}
+
+.clear-menu-button,
+.clear-schedule-errors,
+.diary-clear-button {
+    background-image: url("./img/clear.svg");
+}
+
+.add-manual-dish-button,
+.add-manual-dish-submit {
+    background-image: url("./img/add.svg");
 }
 
 .goals-edit-button img {
@@ -1404,6 +1407,12 @@ header p {
         padding: 9px 12px;
     }
 
+    .dish-item .remove-diary-entry {
+        width: 44px;
+        min-height: 44px;
+        padding: 11px;
+    }
+
     .diary-clear-button {
         min-height: 44px;
     }
@@ -1472,14 +1481,24 @@ header p {
 
     .menu-modes {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 6px;
     }
 
     .menu-modes button {
         min-height: 44px;
-        padding: 8px 4px;
-        font-size: 12px;
+        padding: 8px 3px;
+        font-size: 11px;
+        line-height: 1.12;
+        white-space: normal;
+    }
+
+    .menu-modes #open-menu-schedule {
+        margin-left: 0;
+    }
+
+    .schedule-error-badge {
+        display: none;
     }
 
     .menu-actions {
@@ -1529,7 +1548,11 @@ header p {
     }
 
     .meal-plan-modal-heading {
-        flex-direction: column;
+        position: sticky;
+        top: -18px;
+        flex-direction: row;
+        margin: -18px -18px 14px;
+        padding: 18px 18px 10px;
     }
 
     .meal-plan-modal-heading .meal-plan-dialog-actions {

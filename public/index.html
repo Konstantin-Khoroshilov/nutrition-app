@@ -106,6 +106,14 @@
           <button class="button" type="button" data-menu-mode="url" aria-pressed="true">Ссылка</button>
           <button class="button" type="button" data-menu-mode="upload" aria-pressed="false">Фото</button>
           <button class="button" type="button" data-menu-mode="manual" aria-pressed="false">Моё меню</button>
+          <button id="open-menu-schedule" class="button" type="button"
+            aria-haspopup="dialog" aria-controls="menu-schedule-dialog"
+            title="Планировщик">
+            Планировщик
+            <span id="schedule-error-badge" class="schedule-error-badge hidden">
+              Ошибка
+            </span>
+          </button>
         </div>
 
         <form id="url-menu-form" class="menu-source-form">
@@ -124,7 +132,9 @@
           aria-labelledby="menu-schedule-title">
           <div class="meal-plan-modal-heading">
             <h2 id="menu-schedule-title">Автоматическая загрузка и план на день</h2>
-            <button id="close-menu-schedule" type="button" class="button">Закрыть</button>
+            <button id="close-menu-schedule" type="button"
+              class="svg-button close-menu-schedule" title="Закрыть"
+              aria-label="Закрыть"></button>
           </div>
           <p class="form-hint">
             Меню будет распознано, затем приложение подготовит варианты рациона
@@ -176,9 +186,9 @@
               <h3 id="schedule-error-title">Не удалось подготовить меню</h3>
               <div class="schedule-error-actions">
                 <button class="button" id="hide-schedule-errors" type="button">Скрыть</button>
-                <button class="button" id="clear-schedule-errors" type="button">
-                  Очистить журнал
-                </button>
+                <button class="svg-button clear-schedule-errors"
+                  id="clear-schedule-errors" type="button"
+                  title="Очистить журнал" aria-label="Очистить журнал"></button>
               </div>
             </div>
             <p>
@@ -201,38 +211,10 @@
             Изображение меню
             <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
           </label>
-          <button class="button" type="submit">Распознать изображение</button>
+          <button class="button" type="submit">Распознать</button>
         </form>
 
-        <div id="manual-menu-panel" class="menu-source-form hidden">
-          <p id="manual-menu-hint">
-            Добавленные блюда сохраняются в «Моём меню», пока вы их не удалите.
-          </p>
-          <button class="button" id="open-manual-dish-dialog" type="button" disabled>
-            Добавить блюдо
-          </button>
-        </div>
-
-        <div class="meal-plan-actions">
-          <button class="button" id="open-meal-plan" type="button" disabled>
-            Составить план
-          </button>
-        </div>
-
         <p id="menuStatus" class="menu-status" role="status" aria-live="polite" aria-busy="false"></p>
-
-        <div class="menu-actions" aria-label="Управление меню">
-          <button class="button" id="clear-menu-button" class="menu-clear-button" type="button" disabled>
-            Очистить меню
-          </button>
-          <button class="button" id="open-menu-schedule" class="schedule-open-button" type="button"
-            aria-haspopup="dialog" aria-controls="menu-schedule-dialog">
-            Планировщик
-            <span id="schedule-error-badge" class="schedule-error-badge hidden">
-              Ошибка
-            </span>
-          </button>
-        </div>
       </div>
 
       <div id="menu-catalog-container"></div>
@@ -241,8 +223,9 @@
     <dialog id="manual-dish-dialog" class="meal-plan-dialog manual-dish-dialog" aria-labelledby="manual-dish-title">
       <div class="meal-plan-modal-heading">
         <h2 id="manual-dish-title">Добавить блюдо</h2>
-        <button class="button" id="close-manual-dish-dialog" class="dialog-close-button" type="button"
-          aria-label="Закрыть">Закрыть</button>
+        <button class="svg-button close-manual-dish-dialog"
+          id="close-manual-dish-dialog" type="button"
+          title="Закрыть" aria-label="Закрыть"></button>
       </div>
       <form id="manual-dish-form" class="manual-dish-form">
         <label>
@@ -274,7 +257,9 @@
         <p class="form-hint">Укажите КБЖУ для одной порции.</p>
         <div class="meal-plan-dialog-actions">
           <button class="button" id="cancel-manual-dish" type="button">Отмена</button>
-          <button class="button" type="submit">Добавить в меню</button>
+          <button class="svg-button add-manual-dish-submit"
+            type="submit" title="Добавить в меню"
+            aria-label="Добавить в меню"></button>
         </div>
       </form>
     </dialog>
@@ -301,8 +286,12 @@
       <div class="meal-plan-modal-heading">
         <h2 id="meal-plan-results-title">Варианты плана питания</h2>
         <div class="meal-plan-dialog-actions">
-          <button class="button" id="new-meal-plan" type="button">Составить новый план</button>
-          <button class="button" id="close-meal-plan-results" type="button">Закрыть</button>
+          <button class="svg-button plan-edit-button" id="new-meal-plan"
+            type="button" title="Составить новый план"
+            aria-label="Составить новый план"></button>
+          <button class="svg-button close-meal-plan-results"
+            id="close-meal-plan-results" type="button"
+            title="Закрыть" aria-label="Закрыть"></button>
         </div>
       </div>
       <p id="meal-plan-summary" class="meal-plan-summary"></p>
@@ -311,7 +300,12 @@
     </dialog>
 
     <dialog id="edit-dish-dialog" class="meal-plan-dialog dish-edit-dialog" aria-labelledby="edit-dish-title">
-      <h2 id="edit-dish-title">Изменить блюдо</h2>
+      <div class="meal-plan-modal-heading">
+        <h2 id="edit-dish-title">Изменить блюдо</h2>
+        <button id="close-edit-dish-dialog" type="button"
+          class="svg-button close-edit-dish-dialog"
+          title="Закрыть" aria-label="Закрыть"></button>
+      </div>
       <form id="edit-dish-form">
         <label>
           Название
@@ -352,8 +346,15 @@
     <section class="panel">
       <div class="panel-header">
         <h2>Приёмы пищи</h2>
-        <button id="open-menu-dialog" type="button" class="svg-button home-menu-button" aria-haspopup="dialog"
-          aria-controls="menu-dialog"></button>
+        <div class="meal-header-actions">
+          <button id="open-meal-plan" type="button"
+            class="svg-button plan-button" disabled
+            title="Составить план" aria-label="Составить план"></button>
+          <button id="open-menu-dialog" type="button"
+            class="svg-button home-menu-button" aria-haspopup="dialog"
+            aria-controls="menu-dialog" title="Меню"
+            aria-label="Открыть меню"></button>
+        </div>
       </div>
       <div id="meals"></div>
     </section>
