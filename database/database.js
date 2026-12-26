@@ -1,174 +1,163 @@
+require('dotenv').config({ path: '.env.local' });
+require('dotenv').config();
 
-const { DatabaseSync } = require('node:sqlite');
-const path = require('path');
-const fs = require('fs');
+const { Pool, types } = require('pg');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const fs = require('node:fs');
+const path = require('node:path');
 
-const databasePath = process.env.DB_PATH ||
-  path.join(__dirname, 'database', 'nutrition.db');
+types.setTypeParser(20, value => Number(value));
 
-const databaseFolder = path.dirname(databasePath);
-
-if (!fs.existsSync(databaseFolder)) {
-  fs.mkdirSync(databaseFolder, { recursive: true });
+if (!process.env.DATABASE_URL) {
+  throw new Error('Не задана переменная окружения DATABASE_URL');
 }
 
-const db = new DatabaseSync(databasePath);
+const databaseUrl = new URL(process.env.DATABASE_URL);
 
-db.exec('PRAGMA foreign_keys = ON;');
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS menus (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    source TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    recognized_at TEXT,
-    recognition_date TEXT
-  );
-`);
-
-const menuColumns = db.prepare('PRAGMA table_info(menus)').all();
-
-if (!menuColumns.some(column => column.name === 'recognized_at')) {
-  db.exec('ALTER TABLE menus ADD COLUMN recognized_at TEXT');
+if (['prefer', 'require', 'verify-ca'].includes(
+  databaseUrl.searchParams.get('sslmode')
+)) {
+  databaseUrl.searchParams.set('sslmode', 'verify-full');
 }
 
-if (!menuColumns.some(column => column.name === 'recognition_date')) {
-  db.exec('ALTER TABLE menus ADD COLUMN recognition_date TEXT');
+const pool = new Pool({
+  connectionString: databaseUrl.toString(),
+  max: Number(process.env.DB_POOL_MAX || 5),
+  idleTimeoutMillis: 10000,
+  connectionTimeoutMillis: 10000
+});
+const transactionStorage = new AsyncLocalStorage();
+
+function toPostgresPlaceholders(sql) {
+  let parameterIndex = 0;
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+  let result = '';
+
+  for (let index = 0; index < sql.length; index += 1) {
+    const character = sql[index];
+
+    if (character === "'" && !inDoubleQuote) {
+      if (inSingleQuote && sql[index + 1] === "'") {
+        result += "''";
+        index += 1;
+        continue;
+      }
+      inSingleQuote = !inSingleQuote;
+    } else if (character === '"' && !inSingleQuote) {
+      if (inDoubleQuote && sql[index + 1] === '"') {
+        result += '""';
+        index += 1;
+        continue;
+      }
+      inDoubleQuote = !inDoubleQuote;
+    } else if (character === '?' && !inSingleQuote && !inDoubleQuote) {
+      parameterIndex += 1;
+      result += `$${parameterIndex}`;
+      continue;
+    }
+
+    result += character;
+  }
+
+  return result;
 }
 
-db.exec(`
-  UPDATE menus
-  SET recognition_date = substr(recognized_at, 1, 10)
-  WHERE recognition_date IS NULL AND recognized_at IS NOT NULL
-`);
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS menu_dishes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    menu_id INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    portion_weight_g REAL,
-    calories REAL,
-    protein REAL,
-    fat REAL,
-    carbs REAL,
-    nutrition_status TEXT NOT NULL,
-    missing_fields TEXT NOT NULL DEFAULT '[]',
-    FOREIGN KEY (menu_id) REFERENCES menus(id) ON DELETE CASCADE
-  );
-`);
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS dish_nutrition_corrections (
-    normalized_name TEXT NOT NULL,
-    portion_weight_g REAL NOT NULL,
-    calories REAL,
-    protein REAL,
-    fat REAL,
-    carbs REAL,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (normalized_name, portion_weight_g)
-  );
-`);
-
-// Текущие цели пользователя
-db.exec(`
-  CREATE TABLE IF NOT EXISTS goals (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    calories REAL NOT NULL,
-    protein REAL NOT NULL,
-    fat REAL NOT NULL,
-    carbs REAL NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-`);
-
-// Цели, сохранённые для конкретного дня
-db.exec(`
-  CREATE TABLE IF NOT EXISTS daily_goals (
-    diary_date TEXT PRIMARY KEY,
-    calories REAL NOT NULL,
-    protein REAL NOT NULL,
-    fat REAL NOT NULL,
-    carbs REAL NOT NULL
-  );
-`);
-
-// Записи дневника питания
-db.exec(`
-  CREATE TABLE IF NOT EXISTS diary_entries (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    diary_date TEXT NOT NULL,
-    meal_type TEXT NOT NULL,
-    dish_name TEXT NOT NULL,
-    portion_weight_g REAL NOT NULL,
-    calories REAL,
-    protein REAL,
-    fat REAL,
-    carbs REAL,
-    missing_fields TEXT,
-    nutrition_status TEXT NOT NULL DEFAULT 'complete',
-    created_at TEXT NOT NULL
-  );
-`);
-
-const diaryEntryColumns = db.prepare('PRAGMA table_info(diary_entries)').all();
-
-if (!diaryEntryColumns.some(column => column.name === 'meal_plan_date')) {
-  db.exec('ALTER TABLE diary_entries ADD COLUMN meal_plan_date TEXT');
+async function query(sql, params = []) {
+  const client = transactionStorage.getStore();
+  return client
+    ? client.query(toPostgresPlaceholders(sql), params)
+    : pool.query(toPostgresPlaceholders(sql), params);
 }
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS daily_meal_plans (
-    diary_date TEXT PRIMARY KEY,
-    menu_ids TEXT NOT NULL,
-    plan_data TEXT NOT NULL,
-    selected_plan_id INTEGER,
-    created_at TEXT NOT NULL
-  );
-`);
+const db = {
+  prepare(sql) {
+    return {
+      async all(...params) {
+        const result = await query(sql, params);
+        return result.rows;
+      },
+      async get(...params) {
+        const result = await query(sql, params);
+        return result.rows[0];
+      },
+      async run(...params) {
+        const result = await query(sql, params);
+        return {
+          changes: result.rowCount,
+          lastInsertRowid: result.rows[0]?.id
+        };
+      }
+    };
+  },
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS menu_schedule (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    enabled INTEGER NOT NULL DEFAULT 0,
-    name TEXT NOT NULL DEFAULT 'Меню по расписанию',
-    url TEXT NOT NULL DEFAULT '',
-    frequency TEXT NOT NULL DEFAULT 'daily',
-    weekdays TEXT NOT NULL DEFAULT '[]',
-    run_time TEXT NOT NULL DEFAULT '06:00',
-    time_zone TEXT NOT NULL DEFAULT 'UTC',
-    last_run_date TEXT,
-    last_run_status TEXT,
-    last_run_error TEXT,
-    last_run_at TEXT,
-    last_run_attempts TEXT NOT NULL DEFAULT '[]',
-    error_dismissed INTEGER NOT NULL DEFAULT 0
-  );
-`);
+  async exec(sql) {
+    await query(sql);
+  },
 
-const scheduleColumns = db.prepare(
-  'PRAGMA table_info(menu_schedule)'
-).all();
+  async transaction(callback) {
+    const client = await pool.connect();
 
-if (!scheduleColumns.some(column => column.name === 'last_run_attempts')) {
-  db.exec(`
-    ALTER TABLE menu_schedule
-    ADD COLUMN last_run_attempts TEXT NOT NULL DEFAULT '[]'
-  `);
-}
+    try {
+      await client.query('BEGIN');
+      const result = await transactionStorage.run(client, callback);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
 
-if (!scheduleColumns.some(column => column.name === 'error_dismissed')) {
-  db.exec(`
-    ALTER TABLE menu_schedule
-    ADD COLUMN error_dismissed INTEGER NOT NULL DEFAULT 0
-  `);
-}
+  async initialize() {
+    const client = await pool.connect();
 
-db.prepare(`
-  INSERT OR IGNORE INTO menu_schedule (id)
-  VALUES (1)
-`).run();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(472950113)');
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS app_schema_migrations (
+          version TEXT PRIMARY KEY,
+          applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+
+      const version = '001_initial_schema.sql';
+      const applied = await client.query(
+        'SELECT 1 FROM app_schema_migrations WHERE version = $1',
+        [version]
+      );
+
+      if (applied.rowCount === 0) {
+        const migration = fs.readFileSync(
+          path.join(__dirname, 'migrations', version),
+          'utf8'
+        );
+        await client.query(migration);
+        await client.query(
+          'INSERT INTO app_schema_migrations (version) VALUES ($1)',
+          [version]
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
+  async close() {
+    await pool.end();
+  }
+};
+
+pool.on('error', error => {
+  console.error('Ошибка соединения с PostgreSQL:', error);
+});
 
 module.exports = db;

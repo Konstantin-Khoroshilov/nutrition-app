@@ -107,6 +107,17 @@ test('stores plans by date, replaces diary plans, and reuses dish corrections', 
         INSERT INTO menus (name, source, created_at)
         VALUES ('My menu', 'manual', ?)
     `).run(new Date().toISOString());
+    db.transaction = async callback => {
+        db.exec('BEGIN');
+        try {
+            const result = await callback();
+            db.exec('COMMIT');
+            return result;
+        } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+    };
 
     injectModule('./database/database', db);
     const { validateMealPlans } = require('./mealPlanner');
@@ -153,6 +164,7 @@ test('stores plans by date, replaces diary plans, and reuses dish corrections', 
     });
 
     const app = require('./server');
+    await app.locals.databaseReady;
     const server = app.listen(0);
     await once(server, 'listening');
     const baseUrl = `http://127.0.0.1:${server.address().port}`;

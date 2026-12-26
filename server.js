@@ -7,11 +7,26 @@ const { recognizeMenuBuffer } = require('./recognize');
 const { downloadImage, MAX_IMAGE_BYTES } = require('./imageDownloader');
 const { generateMealPlans } = require('./mealPlanner');
 
+const databaseReady = (async () => {
+  if (typeof db.initialize === 'function') {
+    await db.initialize();
+  }
+  await seedDefaultMenu();
+  await db.prepare(`
+    UPDATE menus
+    SET source = 'image_url'
+    WHERE source = 'saved'
+  `).run();
+})();
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: '14mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+app.use((req, res, next) => {
+  databaseReady.then(() => next(), next);
+});
 
 const mealTypes = ['breakfast', 'lunch', 'snack', 'dinner'];
 const planMenuSources = ['image_url', 'image_upload', 'manual'];
@@ -23,8 +38,8 @@ function isValidDate(date) {
     /^\d{4}-\d{2}-\d{2}$/.test(date);
 }
 
-function getOrCreateDailyGoals(date) {
-  const currentGoals = db.prepare(
+async function getOrCreateDailyGoals(date) {
+  const currentGoals = await db.prepare(
     'SELECT * FROM goals WHERE id = 1'
   ).get();
 
@@ -32,7 +47,7 @@ function getOrCreateDailyGoals(date) {
     return null;
   }
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO daily_goals
     (diary_date, calories, protein, fat, carbs)
     VALUES (?, ?, ?, ?, ?)
@@ -64,33 +79,32 @@ function normalizeDishName(name) {
   return name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU');
 }
 
-function invalidateMealPlansForMenu(menuId) {
-  const plans = db.prepare(
+async function invalidateMealPlansForMenu(menuId) {
+  const plans = await db.prepare(
     'SELECT diary_date, menu_ids FROM daily_meal_plans'
   ).all();
 
   for (const plan of plans) {
     if (JSON.parse(plan.menu_ids).includes(menuId)) {
-      db.prepare('DELETE FROM daily_meal_plans WHERE diary_date = ?')
+      await db.prepare('DELETE FROM daily_meal_plans WHERE diary_date = ?')
         .run(plan.diary_date);
     }
   }
 }
 
-function applyNutritionCorrections(dishes) {
-  const getCorrection = db.prepare(`
-    SELECT calories, protein, fat, carbs
-    FROM dish_nutrition_corrections
-    WHERE normalized_name = ? AND portion_weight_g = ?
-  `);
+async function applyNutritionCorrections(dishes) {
   const nutrients = ['calories', 'protein', 'fat', 'carbs'];
 
-  return dishes.map(dish => {
+  return Promise.all(dishes.map(async dish => {
     if (dish.portion_weight_g === null) {
       return dish;
     }
 
-    const correction = getCorrection.get(
+    const correction = await db.prepare(`
+      SELECT calories, protein, fat, carbs
+      FROM dish_nutrition_corrections
+      WHERE normalized_name = ? AND portion_weight_g = ?
+    `).get(
       normalizeDishName(dish.name),
       dish.portion_weight_g
     );
@@ -115,10 +129,10 @@ function applyNutritionCorrections(dishes) {
       : 'approximate';
 
     return corrected;
-  });
+  }));
 }
 
-function getSelectedPlanMenus(menuIds) {
+async function getSelectedPlanMenus(menuIds) {
   if (
     !Array.isArray(menuIds) ||
     menuIds.length < 1 ||
@@ -129,18 +143,19 @@ function getSelectedPlanMenus(menuIds) {
     throw createRequestError('Выберите от одного до трёх разных меню');
   }
 
-  const getMenuById = db.prepare(`
-    SELECT id, name, source
-    FROM menus AS menu
-    WHERE id = ?
-      AND source IN ('image_url', 'image_upload', 'manual')
-      AND id = (
-        SELECT MAX(latest.id)
-        FROM menus AS latest
-        WHERE latest.source = menu.source
-      )
-  `);
-  const selectedMenus = menuIds.map(id => getMenuById.get(id));
+  const selectedMenus = await Promise.all(menuIds.map(id =>
+    db.prepare(`
+      SELECT id, name, source
+      FROM menus AS menu
+      WHERE id = ?
+        AND source IN ('image_url', 'image_upload', 'manual')
+        AND id = (
+          SELECT MAX(latest.id)
+          FROM menus AS latest
+          WHERE latest.source = menu.source
+        )
+    `).get(id)
+  ));
 
   if (selectedMenus.some(menu => !menu)) {
     throw createRequestError(
@@ -152,8 +167,8 @@ function getSelectedPlanMenus(menuIds) {
   return selectedMenus;
 }
 
-function getScheduleResponse() {
-  const schedule = db.prepare(
+async function getScheduleResponse() {
+  const schedule = await db.prepare(
     'SELECT * FROM menu_schedule WHERE id = 1'
   ).get();
 
@@ -227,7 +242,7 @@ function hasCompleteNutrition(dish) {
     );
 }
 
-function insertDiaryEntry(entry) {
+async function insertDiaryEntry(entry) {
   const nutrients = {
     calories: entry.calories,
     protein: entry.protein,
@@ -238,14 +253,15 @@ function insertDiaryEntry(entry) {
   const hasMissingData = missingFields.length > 0 ||
     Object.values(nutrients).some(value => value == null);
 
-  const result = db.prepare(`
+  const result = await db.prepare(`
     INSERT INTO diary_entries (
       diary_date, meal_type, dish_name, portion_weight_g,
       calories, protein, fat, carbs, missing_fields,
       nutrition_status, created_at, meal_plan_date
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+    RETURNING id
+  `).get(
     entry.diary_date,
     entry.meal_type,
     entry.dish_name,
@@ -260,7 +276,7 @@ function insertDiaryEntry(entry) {
     entry.meal_plan_date || null
   );
 
-  return Number(result.lastInsertRowid);
+  return Number(result.id);
 }
 
 // Проверка работы сервера
@@ -271,21 +287,21 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/menu-schedule', (req, res) => {
-  res.json(getScheduleResponse());
+app.get('/api/menu-schedule', async (req, res) => {
+  res.json(await getScheduleResponse());
 });
 
-app.put('/api/menu-schedule', (req, res) => {
+app.put('/api/menu-schedule', async (req, res) => {
   const schedule = req.body;
 
   try {
     if (schedule?.enabled === false) {
-      db.prepare('UPDATE menu_schedule SET enabled = 0 WHERE id = 1').run();
-      return res.json(getScheduleResponse());
+      await db.prepare('UPDATE menu_schedule SET enabled = 0 WHERE id = 1').run();
+      return res.json(await getScheduleResponse());
     }
 
     validateMenuSchedule(schedule);
-    const currentSchedule = db.prepare(
+    const currentSchedule = await db.prepare(
       'SELECT * FROM menu_schedule WHERE id = 1'
     ).get();
     const weekdays = [...schedule.weekdays].sort((a, b) => a - b);
@@ -298,7 +314,7 @@ app.put('/api/menu-schedule', (req, res) => {
       currentSchedule.run_time !== schedule.run_time ||
       currentSchedule.time_zone !== schedule.time_zone;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE menu_schedule
       SET enabled = ?, name = ?, url = ?, frequency = ?, weekdays = ?,
         run_time = ?, time_zone = ?,
@@ -324,7 +340,7 @@ app.put('/api/menu-schedule', (req, res) => {
       Number(scheduleChanged),
       Number(scheduleChanged)
     );
-    res.json(getScheduleResponse());
+    res.json(await getScheduleResponse());
   } catch (error) {
     res.status(error.statusCode || 500).json({
       error: error.message || 'Не удалось сохранить расписание'
@@ -332,41 +348,42 @@ app.put('/api/menu-schedule', (req, res) => {
   }
 });
 
-app.post('/api/menu-schedule/dismiss-errors', (req, res) => {
-  db.prepare(`
+app.post('/api/menu-schedule/dismiss-errors', async (req, res) => {
+  await db.prepare(`
     UPDATE menu_schedule
     SET error_dismissed = 1
     WHERE id = 1 AND last_run_status = 'error'
   `).run();
-  res.json(getScheduleResponse());
+  res.json(await getScheduleResponse());
 });
 
-app.post('/api/menu-schedule/clear-errors', (req, res) => {
-  db.prepare(`
+app.post('/api/menu-schedule/clear-errors', async (req, res) => {
+  await db.prepare(`
     UPDATE menu_schedule
     SET last_run_status = NULL, last_run_error = NULL,
       last_run_attempts = '[]', error_dismissed = 0
     WHERE id = 1
   `).run();
-  res.json(getScheduleResponse());
+  res.json(await getScheduleResponse());
 });
 
 
-function getMenuDishes(menuId) {
-  return db.prepare(`
+async function getMenuDishes(menuId) {
+  const dishes = await db.prepare(`
     SELECT id, menu_id, name, portion_weight_g, calories, protein, fat, carbs,
       nutrition_status, missing_fields
     FROM menu_dishes
     WHERE menu_id = ?
     ORDER BY id
-  `).all(menuId).map(dish => ({
+  `).all(menuId);
+  return dishes.map(dish => ({
     ...dish,
     missing_fields: JSON.parse(dish.missing_fields)
   }));
 }
 
-function getMenu(menuId) {
-  const menu = db.prepare(
+async function getMenu(menuId) {
+  const menu = await db.prepare(
     `SELECT id, name, source, created_at, recognized_at, recognition_date
      FROM menus WHERE id = ?`
   ).get(menuId);
@@ -377,7 +394,7 @@ function getMenu(menuId) {
 
   return {
     ...menu,
-    dishes: getMenuDishes(menuId)
+    dishes: await getMenuDishes(menuId)
   };
 }
 
@@ -388,34 +405,28 @@ function insertMenu(
   recognizedAt = null,
   recognitionDate = null
 ) {
-  db.exec('BEGIN');
-
-  try {
-    const result = db.prepare(`
+  return db.transaction(async () => {
+    const result = await db.prepare(`
       INSERT INTO menus (
         name, source, created_at, recognized_at, recognition_date
       )
       VALUES (?, ?, ?, ?, ?)
-    `).run(
+      RETURNING id
+    `).get(
       name,
       source,
       new Date().toISOString(),
       recognizedAt,
       recognitionDate
     );
-    const menuId = Number(result.lastInsertRowid);
+    const menuId = Number(result.id);
 
-    insertMenuDishes(menuId, dishes);
-
-    db.exec('COMMIT');
+    await insertMenuDishes(menuId, dishes);
     return menuId;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
-function insertMenuDishes(menuId, dishes) {
+async function insertMenuDishes(menuId, dishes) {
   const insertDish = db.prepare(`
     INSERT INTO menu_dishes (
       menu_id, name, portion_weight_g, calories, protein, fat, carbs,
@@ -425,7 +436,7 @@ function insertMenuDishes(menuId, dishes) {
   `);
 
   for (const dish of dishes) {
-    insertDish.run(
+    await insertDish.run(
       menuId,
       dish.name,
       dish.portion_weight_g,
@@ -439,15 +450,15 @@ function insertMenuDishes(menuId, dishes) {
   }
 }
 
-function saveRecognizedMenu(
+async function saveRecognizedMenu(
   name,
   source,
   dishes,
   recognizedAt,
   recognitionDate
 ) {
-  const correctedDishes = applyNutritionCorrections(dishes);
-  const existingMenu = db.prepare(
+  const correctedDishes = await applyNutritionCorrections(dishes);
+  const existingMenu = await db.prepare(
     'SELECT id FROM menus WHERE source = ? ORDER BY id DESC LIMIT 1'
   ).get(source);
 
@@ -461,10 +472,8 @@ function saveRecognizedMenu(
     );
   }
 
-  db.exec('BEGIN');
-
-  try {
-    db.prepare(`
+  return db.transaction(async () => {
+    await db.prepare(`
       UPDATE menus
       SET name = ?, created_at = ?, recognized_at = ?, recognition_date = ?
       WHERE id = ?
@@ -475,16 +484,12 @@ function saveRecognizedMenu(
       recognitionDate,
       existingMenu.id
     );
-    db.prepare('DELETE FROM menu_dishes WHERE menu_id = ?')
+    await db.prepare('DELETE FROM menu_dishes WHERE menu_id = ?')
       .run(existingMenu.id);
-    insertMenuDishes(existingMenu.id, correctedDishes);
-    invalidateMealPlansForMenu(existingMenu.id);
-    db.exec('COMMIT');
+    await insertMenuDishes(existingMenu.id, correctedDishes);
+    await invalidateMealPlansForMenu(existingMenu.id);
     return existingMenu.id;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 function recordScheduledAttempt(
@@ -551,7 +556,7 @@ async function processScheduledMenu(schedule, date, attempts) {
       );
     }
 
-    const menuId = saveRecognizedMenu(
+    const menuId = await saveRecognizedMenu(
       schedule.name.trim(),
       'image_url',
       dishes,
@@ -622,12 +627,12 @@ function getLocalScheduleTime(timeZone, instant = new Date()) {
 
 let scheduledMenuRunning = false;
 
-async function runScheduledMenuIfDue() {
+async function runScheduledMenuIfDue({ throwOnError = false } = {}) {
   if (scheduledMenuRunning) {
     return;
   }
 
-  const schedule = getScheduleResponse();
+  const schedule = await getScheduleResponse();
 
   if (!schedule.enabled) {
     return;
@@ -653,7 +658,7 @@ async function runScheduledMenuIfDue() {
   const attempts = [];
 
   try {
-    db.prepare(`
+    await db.prepare(`
       UPDATE menu_schedule
       SET last_run_date = ?, last_run_status = 'running',
         last_run_error = NULL, last_run_at = ?,
@@ -661,7 +666,7 @@ async function runScheduledMenuIfDue() {
       WHERE id = 1
     `).run(localTime.date, startedAt);
     await processScheduledMenu(schedule, localTime.date, attempts);
-    db.prepare(`
+    await db.prepare(`
       UPDATE menu_schedule
       SET last_run_status = 'success', last_run_error = NULL,
         last_run_attempts = '[]', error_dismissed = 0
@@ -678,7 +683,7 @@ async function runScheduledMenuIfDue() {
         error
       );
     }
-    db.prepare(`
+    await db.prepare(`
       UPDATE menu_schedule
       SET last_run_status = 'error', last_run_error = ?,
         last_run_attempts = ?, error_dismissed = 0
@@ -687,6 +692,9 @@ async function runScheduledMenuIfDue() {
       error.message || 'Не удалось обработать меню по расписанию',
       JSON.stringify(attempts)
     );
+    if (throwOnError) {
+      throw error;
+    }
   } finally {
     scheduledMenuRunning = false;
   }
@@ -704,10 +712,12 @@ function startMenuScheduleWorker() {
   });
 }
 
-function seedDefaultMenu() {
-  const menuCount = db.prepare('SELECT COUNT(*) AS count FROM menus').get().count;
+async function seedDefaultMenu() {
+  const menuCount = (await db.prepare(
+    'SELECT COUNT(*) AS count FROM menus'
+  ).get()).count;
 
-  if (menuCount > 0) {
+  if (Number(menuCount) > 0) {
     return;
   }
 
@@ -738,7 +748,7 @@ function seedDefaultMenu() {
     };
   });
 
-  insertMenu(
+  await insertMenu(
     'Сохранённое меню',
     'saved',
     dishes,
@@ -811,7 +821,7 @@ function prepareRecognizedDish(dish) {
   };
 }
 
-app.get('/api/menus', (req, res) => {
+app.get('/api/menus', async (req, res) => {
   const { date } = req.query;
 
   if (date !== undefined && !isValidDate(date)) {
@@ -821,7 +831,7 @@ app.get('/api/menus', (req, res) => {
   }
 
   const dateFilter = date || null;
-  const menus = db.prepare(`
+  const menus = await db.prepare(`
     SELECT menu.id, menu.name, menu.source, menu.created_at,
       menu.recognized_at, menu.recognition_date,
       COUNT(menu_dishes.id) AS dish_count
@@ -829,7 +839,7 @@ app.get('/api/menus', (req, res) => {
     LEFT JOIN menu_dishes ON menu_dishes.menu_id = menu.id
     WHERE (
       menu.source NOT IN ('image_url', 'image_upload')
-      OR ? IS NULL
+      OR CAST(? AS TEXT) IS NULL
       OR COALESCE(menu.recognition_date, substr(menu.recognized_at, 1, 10)) = ?
     )
     AND menu.id = (
@@ -838,7 +848,7 @@ app.get('/api/menus', (req, res) => {
       WHERE latest.source = menu.source
         AND (
           latest.source NOT IN ('image_url', 'image_upload')
-          OR ? IS NULL
+          OR CAST(? AS TEXT) IS NULL
           OR COALESCE(
             latest.recognition_date,
             substr(latest.recognized_at, 1, 10)
@@ -852,14 +862,14 @@ app.get('/api/menus', (req, res) => {
   res.json(menus);
 });
 
-app.get('/api/menus/:id', (req, res) => {
+app.get('/api/menus/:id', async (req, res) => {
   const menuId = Number(req.params.id);
 
   if (!Number.isInteger(menuId) || menuId <= 0) {
     return res.status(400).json({ error: 'Некорректный ID меню' });
   }
 
-  const menu = getMenu(menuId);
+  const menu = await getMenu(menuId);
 
   if (!menu) {
     return res.status(404).json({ error: 'Меню не найдено' });
@@ -868,7 +878,7 @@ app.get('/api/menus/:id', (req, res) => {
   res.json(menu);
 });
 
-app.delete('/api/menus/source/:source', (req, res) => {
+app.delete('/api/menus/source/:source', async (req, res) => {
   const { source } = req.params;
   const allowedSources = ['image_url', 'image_upload', 'manual'];
 
@@ -876,44 +886,37 @@ app.delete('/api/menus/source/:source', (req, res) => {
     return res.status(400).json({ error: 'Некорректный источник меню' });
   }
 
-  const menuCount = db.prepare(
+  const menuCount = Number((await db.prepare(
     'SELECT COUNT(*) AS count FROM menus WHERE source = ?'
-  ).get(source).count;
+  ).get(source)).count);
 
   if (menuCount === 0) {
     return res.status(404).json({ error: 'Меню не найдено' });
   }
 
-  const dishCount = db.prepare(`
+  const dishCount = Number((await db.prepare(`
     SELECT COUNT(*) AS count
     FROM menu_dishes
     WHERE menu_id IN (SELECT id FROM menus WHERE source = ?)
-  `).get(source).count;
-  const activeMenu = db.prepare(
+  `).get(source)).count);
+  const activeMenu = await db.prepare(
     'SELECT MAX(id) AS id FROM menus WHERE source = ?'
   ).get(source);
 
-  db.exec('BEGIN');
-
-  try {
+  await db.transaction(async () => {
     if (activeMenu.id !== null) {
-      invalidateMealPlansForMenu(activeMenu.id);
+      await invalidateMealPlansForMenu(activeMenu.id);
     }
 
-    db.prepare('DELETE FROM menus WHERE source = ?').run(source);
+    await db.prepare('DELETE FROM menus WHERE source = ?').run(source);
 
     if (source === 'manual') {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO menus (name, source, created_at)
         VALUES (?, ?, ?)
       `).run('Моё меню', 'manual', new Date().toISOString());
     }
-
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 
   res.json({
     success: true,
@@ -922,7 +925,7 @@ app.delete('/api/menus/source/:source', (req, res) => {
   });
 });
 
-app.get('/api/meal-plans', (req, res) => {
+app.get('/api/meal-plans', async (req, res) => {
   const { date } = req.query;
 
   if (!isValidDate(date)) {
@@ -931,7 +934,7 @@ app.get('/api/meal-plans', (req, res) => {
     });
   }
 
-  const savedPlan = db.prepare(`
+  const savedPlan = await db.prepare(`
     SELECT plan_data, selected_plan_id
     FROM daily_meal_plans
     WHERE diary_date = ?
@@ -952,8 +955,8 @@ async function createMealPlan(
   menuIds,
   { onAttemptFailure, onAttemptSuccess } = {}
 ) {
-  const selectedMenus = getSelectedPlanMenus(menuIds);
-  const goals = getOrCreateDailyGoals(date);
+  const selectedMenus = await getSelectedPlanMenus(menuIds);
+  const goals = await getOrCreateDailyGoals(date);
 
   if (!goals || !['calories', 'protein', 'fat', 'carbs'].every(nutrient =>
     Number.isFinite(goals[nutrient]) && goals[nutrient] > 0
@@ -964,7 +967,7 @@ async function createMealPlan(
   }
 
   const placeholders = menuIds.map(() => '?').join(', ');
-  const allDishes = db.prepare(`
+  const allDishes = await db.prepare(`
     SELECT id, menu_id, name, portion_weight_g,
       calories, protein, fat, carbs
     FROM menu_dishes
@@ -1026,7 +1029,7 @@ async function createMealPlan(
     plans
   };
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO daily_meal_plans (
       diary_date, menu_ids, plan_data, selected_plan_id, created_at
     )
@@ -1125,14 +1128,14 @@ app.post('/api/menus/recognize', async (req, res) => {
       });
     }
 
-    const menuId = saveRecognizedMenu(
+    const menuId = await saveRecognizedMenu(
       name.trim(),
       source,
       dishes,
       recognized.recognized_at,
       menuDate
     );
-    res.status(201).json(getMenu(menuId));
+    res.status(201).json(await getMenu(menuId));
   } catch (error) {
     console.error('Ошибка обработки изображения меню:', error);
     const status = error.statusCode ||
@@ -1148,27 +1151,27 @@ app.post('/api/menus/recognize', async (req, res) => {
   }
 });
 
-app.post('/api/menus/manual', (req, res) => {
-  const existingMenu = db.prepare(
+app.post('/api/menus/manual', async (req, res) => {
+  const existingMenu = await db.prepare(
     'SELECT id FROM menus WHERE source = ? ORDER BY id DESC LIMIT 1'
   ).get('manual');
 
   if (existingMenu) {
-    return res.json(getMenu(existingMenu.id));
+    return res.json(await getMenu(existingMenu.id));
   }
 
-  const menuId = insertMenu('Моё меню', 'manual');
-  res.status(201).json(getMenu(menuId));
+  const menuId = await insertMenu('Моё меню', 'manual');
+  res.status(201).json(await getMenu(menuId));
 });
 
-app.post('/api/menus/:id/dishes', (req, res) => {
+app.post('/api/menus/:id/dishes', async (req, res) => {
   const menuId = Number(req.params.id);
 
   if (!Number.isInteger(menuId) || menuId <= 0) {
     return res.status(400).json({ error: 'Некорректный ID меню' });
   }
 
-  const menu = db.prepare(
+  const menu = await db.prepare(
     'SELECT source FROM menus WHERE id = ?'
   ).get(menuId);
 
@@ -1216,7 +1219,7 @@ app.post('/api/menus/:id/dishes', (req, res) => {
     }
   }
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO menu_dishes (
       menu_id, name, portion_weight_g, calories, protein, fat, carbs,
       nutrition_status, missing_fields
@@ -1232,10 +1235,10 @@ app.post('/api/menus/:id/dishes', (req, res) => {
     carbs
   );
 
-  res.status(201).json(getMenu(menuId));
+  res.status(201).json(await getMenu(menuId));
 });
 
-app.put('/api/menus/:menuId/dishes/:dishId', (req, res) => {
+app.put('/api/menus/:menuId/dishes/:dishId', async (req, res) => {
   const menuId = Number(req.params.menuId);
   const dishId = Number(req.params.dishId);
 
@@ -1248,7 +1251,7 @@ app.put('/api/menus/:menuId/dishes/:dishId', (req, res) => {
     return res.status(400).json({ error: 'Некорректный ID меню или блюда' });
   }
 
-  const dish = db.prepare(`
+  const dish = await db.prepare(`
     SELECT id
     FROM menu_dishes
     WHERE id = ? AND menu_id = ?
@@ -1308,10 +1311,8 @@ app.put('/api/menus/:menuId/dishes/:dishId', (req, res) => {
     ? 'approximate'
     : 'manual';
 
-  db.exec('BEGIN');
-
-  try {
-    db.prepare(`
+  await db.transaction(async () => {
+    await db.prepare(`
       UPDATE menu_dishes
       SET name = ?, portion_weight_g = ?, calories = ?, protein = ?,
         fat = ?, carbs = ?, nutrition_status = ?, missing_fields = ?
@@ -1330,7 +1331,7 @@ app.put('/api/menus/:menuId/dishes/:dishId', (req, res) => {
     );
 
     if (portion_weight_g !== null) {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO dish_nutrition_corrections (
           normalized_name, portion_weight_g, calories, protein, fat, carbs,
           updated_at
@@ -1353,17 +1354,13 @@ app.put('/api/menus/:menuId/dishes/:dishId', (req, res) => {
       );
     }
 
-    invalidateMealPlansForMenu(menuId);
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+    await invalidateMealPlansForMenu(menuId);
+  });
 
-  res.json(getMenu(menuId));
+  res.json(await getMenu(menuId));
 });
 
-app.delete('/api/menus/:menuId/dishes/:dishId', (req, res) => {
+app.delete('/api/menus/:menuId/dishes/:dishId', async (req, res) => {
   const menuId = Number(req.params.menuId);
   const dishId = Number(req.params.dishId);
 
@@ -1376,7 +1373,7 @@ app.delete('/api/menus/:menuId/dishes/:dishId', (req, res) => {
     return res.status(400).json({ error: 'Некорректный ID меню или блюда' });
   }
 
-  const menu = db.prepare(
+  const menu = await db.prepare(
     'SELECT source FROM menus WHERE id = ?'
   ).get(menuId);
 
@@ -1390,9 +1387,9 @@ app.delete('/api/menus/:menuId/dishes/:dishId', (req, res) => {
     });
   }
 
-  invalidateMealPlansForMenu(menuId);
+  await invalidateMealPlansForMenu(menuId);
 
-  const result = db.prepare(`
+  const result = await db.prepare(`
     DELETE FROM menu_dishes
     WHERE id = ? AND menu_id = ?
   `).run(dishId, menuId);
@@ -1404,8 +1401,8 @@ app.delete('/api/menus/:menuId/dishes/:dishId', (req, res) => {
   res.json({ success: true });
 });
 
-app.get('/api/menu', (req, res) => {
-  const firstMenu = db.prepare(
+app.get('/api/menu', async (req, res) => {
+  const firstMenu = await db.prepare(
     'SELECT id FROM menus ORDER BY id DESC LIMIT 1'
   ).get();
 
@@ -1413,7 +1410,7 @@ app.get('/api/menu', (req, res) => {
     return res.status(404).json({ error: 'Меню не найдено' });
   }
 
-  const menu = getMenu(firstMenu.id);
+  const menu = await getMenu(firstMenu.id);
 
   res.json({
     source: menu.name,
@@ -1423,8 +1420,8 @@ app.get('/api/menu', (req, res) => {
 });
 
 // Получение текущих целей
-app.get('/api/goals', (req, res) => {
-  const goals = db.prepare(
+app.get('/api/goals', async (req, res) => {
+  const goals = await db.prepare(
     'SELECT * FROM goals WHERE id = 1'
   ).get();
 
@@ -1432,7 +1429,7 @@ app.get('/api/goals', (req, res) => {
 });
 
 // Сохранение текущих целей
-app.put('/api/goals', (req, res) => {
+app.put('/api/goals', async (req, res) => {
   const { diary_date, calories, protein, fat, carbs } = req.body;
 
   const values = [calories, protein, fat, carbs];
@@ -1455,7 +1452,7 @@ app.put('/api/goals', (req, res) => {
     });
   }
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO goals (id, calories, protein, fat, carbs, updated_at)
     VALUES (1, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
@@ -1473,7 +1470,7 @@ app.put('/api/goals', (req, res) => {
   );
 
   if (diary_date) {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO daily_goals (diary_date, calories, protein, fat, carbs)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(diary_date) DO UPDATE SET
@@ -1482,20 +1479,20 @@ app.put('/api/goals', (req, res) => {
         fat = excluded.fat,
         carbs = excluded.carbs
     `).run(diary_date, calories, protein, fat, carbs);
-    db.prepare('DELETE FROM daily_meal_plans WHERE diary_date = ?')
+    await db.prepare('DELETE FROM daily_meal_plans WHERE diary_date = ?')
       .run(diary_date);
   }
 
   res.json({
     success: true,
-    goals: db.prepare(
+    goals: await db.prepare(
       'SELECT * FROM goals WHERE id = 1'
     ).get()
   });
 });
 
 // Получение дневника за выбранную дату
-app.get('/api/diary', (req, res) => {
+app.get('/api/diary', async (req, res) => {
   const date = req.query.date;
 
   if (!isValidDate(date)) {
@@ -1504,13 +1501,13 @@ app.get('/api/diary', (req, res) => {
     });
   }
 
-  const goals = getOrCreateDailyGoals(date);
+  const goals = await getOrCreateDailyGoals(date);
 
-  const entries = db.prepare(`
+  const entries = (await db.prepare(`
     SELECT * FROM diary_entries
     WHERE diary_date = ?
     ORDER BY id
-  `).all(date).map(entry => ({
+  `).all(date)).map(entry => ({
     ...entry,
     missing_fields: entry.missing_fields
       ? JSON.parse(entry.missing_fields)
@@ -1543,7 +1540,7 @@ app.get('/api/diary', (req, res) => {
 });
 
 // Замена выбранного плана питания в дневнике
-app.post('/api/meal-plans/apply', (req, res) => {
+app.post('/api/meal-plans/apply', async (req, res) => {
   const { date, plan_id: planId } = req.body || {};
 
   if (!isValidDate(date)) {
@@ -1554,7 +1551,7 @@ app.post('/api/meal-plans/apply', (req, res) => {
     return res.status(400).json({ error: 'Некорректный вариант плана' });
   }
 
-  const savedPlan = db.prepare(`
+  const savedPlan = await db.prepare(`
     SELECT plan_data, selected_plan_id
     FROM daily_meal_plans
     WHERE diary_date = ?
@@ -1575,7 +1572,7 @@ app.post('/api/meal-plans/apply', (req, res) => {
 
   let selectedMenus;
   try {
-    selectedMenus = getSelectedPlanMenus(planData.menu_ids);
+    selectedMenus = await getSelectedPlanMenus(planData.menu_ids);
   } catch (error) {
     return res.status(error.statusCode || 400).json({
       error: error.message
@@ -1583,12 +1580,6 @@ app.post('/api/meal-plans/apply', (req, res) => {
   }
 
   const selectedMenuIds = new Set(selectedMenus.map(menu => menu.id));
-  const getDish = db.prepare(`
-    SELECT dish.id, dish.menu_id, dish.name, dish.portion_weight_g,
-      dish.calories, dish.protein, dish.fat, dish.carbs
-    FROM menu_dishes AS dish
-    WHERE dish.id = ?
-  `);
   const preparedEntries = [];
 
   for (const [mealType, dishes] of Object.entries(plan.meals)) {
@@ -1604,7 +1595,12 @@ app.post('/api/meal-plans/apply', (req, res) => {
         return res.status(409).json({ error: 'Сохранённый план повреждён' });
       }
 
-      const dish = getDish.get(plannedDish.dish_id);
+      const dish = await db.prepare(`
+        SELECT dish.id, dish.menu_id, dish.name, dish.portion_weight_g,
+          dish.calories, dish.protein, dish.fat, dish.carbs
+        FROM menu_dishes AS dish
+        WHERE dish.id = ?
+      `).get(plannedDish.dish_id);
 
       if (!dish || !selectedMenuIds.has(dish.menu_id)) {
         return res.status(409).json({
@@ -1646,16 +1642,14 @@ app.post('/api/meal-plans/apply', (req, res) => {
     });
   }
 
-  db.exec('BEGIN');
-
-  try {
-    db.prepare(`
+  await db.transaction(async () => {
+    await db.prepare(`
       DELETE FROM diary_entries
       WHERE diary_date = ? AND meal_plan_date = ?
     `).run(date, date);
 
     for (const { dish, meal_type, servings } of preparedEntries) {
-      insertDiaryEntry({
+      await insertDiaryEntry({
         diary_date: date,
         meal_type,
         dish_name: servings > 1
@@ -1671,17 +1665,13 @@ app.post('/api/meal-plans/apply', (req, res) => {
       });
     }
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE daily_meal_plans
       SET selected_plan_id = ?
       WHERE diary_date = ?
     `).run(planId, date);
 
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 
   res.status(201).json({
     success: true,
@@ -1691,7 +1681,7 @@ app.post('/api/meal-plans/apply', (req, res) => {
   });
 });
 
-app.post('/api/diary/entries', (req, res) => {
+app.post('/api/diary/entries', async (req, res) => {
   const {
     diary_date,
     meal_type,
@@ -1751,7 +1741,7 @@ app.post('/api/diary/entries', (req, res) => {
     });
   }
 
-  const entryId = insertDiaryEntry({
+  const entryId = await insertDiaryEntry({
     diary_date,
     meal_type,
     dish_name: dish_name.trim(),
@@ -1763,7 +1753,7 @@ app.post('/api/diary/entries', (req, res) => {
     missing_fields
   });
 
-  const entry = db.prepare(
+  const entry = await db.prepare(
     'SELECT * FROM diary_entries WHERE id = ?'
   ).get(entryId);
 
@@ -1776,7 +1766,7 @@ app.post('/api/diary/entries', (req, res) => {
   });
 });
 
-app.delete('/api/diary', (req, res) => {
+app.delete('/api/diary', async (req, res) => {
   const { date } = req.query;
 
   if (!isValidDate(date)) {
@@ -1785,32 +1775,26 @@ app.delete('/api/diary', (req, res) => {
     });
   }
 
-  db.exec('BEGIN');
-
-  try {
-    const result = db.prepare(
+  const result = await db.transaction(async () => {
+    const deleted = await db.prepare(
       'DELETE FROM diary_entries WHERE diary_date = ?'
     ).run(date);
-    db.prepare(`
+    await db.prepare(`
       UPDATE daily_meal_plans
       SET selected_plan_id = NULL
       WHERE diary_date = ?
     `).run(date);
-    db.exec('COMMIT');
-
-    res.json({
-      success: true,
-      date,
-      deleted_entries: result.changes
-    });
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+    return deleted;
+  });
+  res.json({
+    success: true,
+    date,
+    deleted_entries: result.changes
+  });
 });
 
 // Удаление блюда из дневника
-app.delete('/api/diary/entries/:id', (req, res) => {
+app.delete('/api/diary/entries/:id', async (req, res) => {
   const id = Number(req.params.id);
 
   if (!Number.isInteger(id) || id <= 0) {
@@ -1819,13 +1803,13 @@ app.delete('/api/diary/entries/:id', (req, res) => {
     });
   }
 
-  const entry = db.prepare(`
+  const entry = await db.prepare(`
     SELECT diary_date, meal_plan_date
     FROM diary_entries
     WHERE id = ?
   `).get(id);
 
-  const result = db.prepare(
+  const result = await db.prepare(
     'DELETE FROM diary_entries WHERE id = ?'
   ).run(id);
 
@@ -1836,7 +1820,7 @@ app.delete('/api/diary/entries/:id', (req, res) => {
   }
 
   if (entry?.meal_plan_date) {
-    db.prepare(`
+    await db.prepare(`
       UPDATE daily_meal_plans
       SET selected_plan_id = NULL
       WHERE diary_date = ?
@@ -1846,18 +1830,20 @@ app.delete('/api/diary/entries/:id', (req, res) => {
   res.json({ success: true });
 });
 
-seedDefaultMenu();
-db.prepare(`
-  UPDATE menus
-  SET source = 'image_url'
-  WHERE source = 'saved'
-`).run();
-
 if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`Приложение запущено: http://localhost:${PORT}`);
-    startMenuScheduleWorker();
+  databaseReady.then(() => {
+    app.listen(PORT, () => {
+      console.log(`Приложение запущено: http://localhost:${PORT}`);
+      if (process.env.ENABLE_IN_PROCESS_SCHEDULER === 'true') {
+        startMenuScheduleWorker();
+      }
+    });
+  }).catch(error => {
+    console.error('Не удалось подготовить базу данных:', error);
+    process.exitCode = 1;
   });
 }
 
+app.locals.databaseReady = databaseReady;
+app.locals.runScheduledMenuIfDue = runScheduledMenuIfDue;
 module.exports = app;
